@@ -58,7 +58,7 @@ SettingsApp::SettingsApp(float width, float height)
         {SectionId::Network,     "Network",   "Network", "vpn proxy hotspot tethering wireguard openvpn internet",
          nisaba::Color::from_rgba8(0x00, 0x67, 0xFF, 255), {}},
 
-        {SectionId::Obsidian,    "Appearance","Desktop", "obsidian appearance theme dark light auto live dock opacity blur wallpaper widgets clock notifications",
+        {SectionId::Obsidian,    "Appearance","Desktop", "obsidian appearance theme dark light auto live launcher style dock opacity blur wallpaper widgets clock notifications",
          nisaba::Color::from_rgba8(0x03, 0xB4, 0xCB, 255), {}},
         {SectionId::Windows,     "Windows",   "Desktop", "window layout tiling gaps floating dwindle scroller hot corner focus animations",
          nisaba::Color::from_rgba8(0x85, 0x85, 0xFC, 255), {}},
@@ -421,46 +421,28 @@ void SettingsApp::navigate_to(SectionId id, bool push_history) {
 void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     const auto& scale = scale_;
     const float u = scale.u;
+    const float sb_margin = 10.0f * u;
     const float sidebar_w = 216.0f * u; // metrics::sidebarWidth = 216
+    const float sidebar_right = sb_margin + sidebar_w;
     const float tb_h = csd_frame_.get_titlebar_height(scale); // 40px
     const bool dark = vaxp::is_dark(palette_);
+    palette_.surface_opacity = window_opacity_;
 
     // 1. VAXP Window Shell Background (14px rounded corners, synced opacity)
     csd_frame_.render_frame_background(canvas, width_, height_, palette_, scale, window_opacity_);
 
-    // 2. VAXP Frosted Left Sidebar Surface (`SettingsColor::SidebarBackground`)
-    auto sidebar_rect = *nisaba::Rect::from_xywh(0.0f, 0.0f, sidebar_w, height_);
-    nisaba::Color sb_col = detail::apply_surface_opacity(palette_.sidebar_bg, std::clamp(window_opacity_ * 0.92f, 0.0f, 1.0f));
-    {
-        const float cr = csd_frame_.get_corner_radius(scale);
-        canvas.save();
-        canvas.clip_rect(sidebar_rect);
-        if (cr > 0.5f) {
-            auto win_r = *nisaba::Rect::from_xywh(0.0f, 0.0f, width_, height_);
-            canvas.fill_round_rect(win_r, cr, cr, nisaba::Paint(sb_col));
-        } else {
-            canvas.fill_rect(sidebar_rect, nisaba::Paint(sb_col));
-        }
-        canvas.restore();
-    }
-
-    // VAXP Sidebar Right Edge Hairline (`ColorId::HeaderSeparator`: Text @ 8% light / 12% dark)
-    nisaba::Color edge_sep = dark
-        ? nisaba::Color::from_rgba8(255, 255, 255, 26)
-        : nisaba::Color::from_rgba8(50, 50, 56, 20);
-    canvas.stroke_line(sidebar_w, 0.0f, sidebar_w, height_, nisaba::Paint(edge_sep), nisaba::Stroke{1.0f});
-
-    // 3. VAXP Full-Pill Sidebar Search Field (aligned in top-left of 40px header)
-    const float search_x = 12.0f * u;
+    // 2. Centered VAXP Full-Pill Search Field in CSD Header (above floating sidebar & content)
+    const float sb_pad = 10.0f * u;
     const float search_h = 28.0f * u;
+    const float search_w = std::clamp(width_ * 0.34f, 260.0f * u, 380.0f * u);
+    const float search_x = std::round((width_ - search_w) * 0.5f);
     const float search_y = std::round((tb_h - search_h) * 0.5f);
-    const float search_w = sidebar_w - 24.0f * u;
     const float search_r = search_h * 0.5f;
     rect_search_bar_ = *nisaba::Rect::from_xywh(search_x, search_y, search_w, search_h);
 
-    nisaba::Color search_fill = dark
-        ? nisaba::Color::from_rgba8(255, 255, 255, 20)
-        : nisaba::Color::WHITE;
+    nisaba::Color search_fill = detail::apply_surface_opacity(
+        dark ? palette_.sidebar_bg : nisaba::Color::WHITE,
+        std::clamp(window_opacity_ * 0.92f, 0.25f, 1.0f));
     if (search_focused_) {
         auto focus_ring = *nisaba::Rect::from_xywh(search_x - 2.0f * u, search_y - 2.0f * u,
                                                    search_w + 4.0f * u, search_h + 4.0f * u);
@@ -473,14 +455,12 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     if (search_focused_) {
         canvas.stroke_round_rect(rect_search_bar_, search_r, search_r,
                                  nisaba::Paint(palette_.mint), nisaba::Stroke{1.0f});
-    } else if (!dark) {
+    } else {
         canvas.stroke_round_rect(rect_search_bar_, search_r, search_r,
-                                 nisaba::Paint(nisaba::Color::from_rgba8(0, 0, 0, 12)), nisaba::Stroke{0.75f});
+                                 nisaba::Paint(palette_.rim), nisaba::Stroke{0.9f});
     }
 
-    nisaba::Color ph_col = dark
-        ? nisaba::Color::from_rgba8(255, 255, 255, 108)
-        : nisaba::Color::from_rgba8(50, 50, 56, 110);
+    nisaba::Color ph_col = palette_.faint;
     VectorIcons::draw_search(canvas, search_x + 15.0f * u, search_y + search_h * 0.5f, 5.8f * u, ph_col);
 
     if (search_query_.empty()) {
@@ -489,7 +469,7 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
         rect_search_clear_ = {};
     } else {
         std::string shown = search_query_;
-        if (shown.size() > 18) shown = shown.substr(shown.size() - 18);
+        if (shown.size() > 34) shown = shown.substr(shown.size() - 34);
         canvas.draw_text(search_x + 28.0f * u, search_y + 18.2f * u, shown,
                          nisaba::Paint(palette_.ink), 12.2f * u, "sans");
 
@@ -508,18 +488,34 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     }
 
     if (search_focused_ && caret_timer_ < 0.55f) {
-        std::string shown = search_query_.size() > 18 ? search_query_.substr(search_query_.size() - 18) : search_query_;
+        std::string shown = search_query_.size() > 34 ? search_query_.substr(search_query_.size() - 34) : search_query_;
         float caret_x = std::min(search_x + search_w - 26.0f * u,
                                  search_x + 28.0f * u + static_cast<float>(shown.size()) * 6.5f * u);
         canvas.stroke_line(caret_x, search_y + 6.5f * u, caret_x, search_y + search_h - 6.5f * u,
                            nisaba::Paint(palette_.mint), nisaba::Stroke{1.2f * u});
     }
 
-    // 3b. VAXP Profile User Profile Card at Top of Sidebar (opens Users / Accounts page)
-    float list_top = search_y + search_h + 10.0f * u;
+    // 3. Floating Glass Island Left Sidebar (below the CSD search bar)
+    const float sb_r = 16.0f * u;
+    const float sb_top = search_y + search_h + sb_margin;
+    auto sidebar_rect = *nisaba::Rect::from_xywh(sb_margin, sb_top, sidebar_w,
+                                                 std::max(0.0f, height_ - sb_top - sb_margin));
+    nisaba::Color sb_col = detail::apply_surface_opacity(palette_.sidebar_bg, std::clamp(window_opacity_ * 0.94f, 0.0f, 1.0f));
+    canvas.fill_round_rect(sidebar_rect, sb_r, sb_r, nisaba::Paint(sb_col));
+
+    // Crisp subtle glass rim around the floating sidebar island
+    nisaba::Color island_rim = dark
+        ? nisaba::Color::from_rgba8(255, 255, 255, 26)
+        : nisaba::Color::from_rgba8(50, 50, 56, 20);
+    canvas.stroke_round_rect(sidebar_rect, sb_r, sb_r, nisaba::Paint(island_rim), nisaba::Stroke{1.0f});
+
+    // 3b. VAXP Profile User Profile Card at Top of Floating Sidebar Island (opens Users / Accounts page)
+    const float inner_x = sidebar_rect.left() + sb_pad;
+    const float inner_w = sidebar_w - sb_pad * 2.0f;
+    float list_top = sidebar_rect.top() + sb_pad;
     if (search_query_.empty()) {
         const float card_h = 54.0f * u;
-        rect_account_card_ = *nisaba::Rect::from_xywh(search_x, list_top, search_w, card_h);
+        rect_account_card_ = *nisaba::Rect::from_xywh(inner_x, list_top, inner_w, card_h);
         const bool acc_active = (current_section_ == SectionId::Accounts);
         const bool acc_hov = rect_contains(rect_account_card_, mouse_x_, mouse_y_);
 
@@ -554,25 +550,19 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
         rect_account_card_ = {};
     }
 
-    // 4. VAXP Grouped Sidebar Navigation List
-    rect_sidebar_list_ = *nisaba::Rect::from_xywh(0.0f, list_top, sidebar_w, std::max(0.0f, height_ - list_top));
-
-    std::string active_title = "Settings";
-    for (const auto& t : nav_tabs_) {
-        if (t.id == current_section_) {
-            active_title = t.name;
-            break;
-        }
-    }
+    // 4. VAXP Grouped Sidebar Navigation List (clipped neatly inside floating island)
+    rect_sidebar_list_ = *nisaba::Rect::from_xywh(sidebar_rect.left(), list_top, sidebar_w,
+                                                  std::max(0.0f, sidebar_rect.bottom() - list_top - 6.0f * u));
 
     // Reset hit rects before laying out visible entries
     for (auto& t : nav_tabs_) t.rect = {};
 
     canvas.save();
+    canvas.clip_rrect(sidebar_rect, nisaba::BorderRadius::all(sb_r));
     canvas.clip_rect(rect_sidebar_list_);
 
-    const float tab_x = 12.0f * u;
-    const float tab_w = sidebar_w - 24.0f * u;
+    const float tab_x = sidebar_rect.left() + sb_pad;
+    const float tab_w = sidebar_w - sb_pad * 2.0f;
     const float tab_h = 34.0f * u; // metrics::sidebarItemHeight = 34
     const float badge_sz = 24.0f * u; // kIconTile = 24
     const float badge_pad = 5.0f * u; // (34 - 24) / 2 = 5
@@ -683,8 +673,8 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     canvas.restore();
 
     // 5. Right Content Area: Physics-Animated Page Transition (clipped below 40px floating header)
-    auto content_rect = *nisaba::Rect::from_xywh(sidebar_w, tb_h,
-                                                 std::max(0.0f, width_ - sidebar_w),
+    auto content_rect = *nisaba::Rect::from_xywh(sidebar_right, tb_h,
+                                                 std::max(0.0f, width_ - sidebar_right),
                                                  std::max(0.0f, height_ - tb_h));
     const bool transitioning = page_anim_.is_animating() && prev_section_ != current_section_;
     const float page_t = transitioning ? std::clamp(page_anim_.value(), 0.0f, 1.0f) : 1.0f;
@@ -755,110 +745,12 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
 
     canvas.restore();
 
-    // 6. VAXP Floating Right Header Bar (NavigationButtons Glass Pill + Bold Page Title, NO bottom hairline!)
-    {
-        const float seg_sz = 26.0f * u; // HeaderButtonGroup::kSegment = 26
-        const float pill_w = seg_sz * 2.0f;
-        const float pill_h = seg_sz;
-        const float pill_x = sidebar_w + 14.0f * u;
-        const float pill_y = std::round((tb_h - pill_h) * 0.5f);
-
-        rect_nav_pill_ = *nisaba::Rect::from_xywh(pill_x, pill_y, pill_w, pill_h);
-        rect_nav_back_ = *nisaba::Rect::from_xywh(pill_x, pill_y, seg_sz, pill_h);
-        rect_nav_fwd_  = *nisaba::Rect::from_xywh(pill_x + seg_sz, pill_y, seg_sz, pill_h);
-
-        CsdFrame::paint_group_plate(canvas, rect_nav_pill_, dark, u);
-
-        const bool can_back = (nav_history_idx_ > 0);
-        const bool can_fwd  = (nav_history_idx_ + 1 < nav_history_.size());
-        const bool hov_back = can_back && rect_contains(rect_nav_back_, mouse_x_, mouse_y_);
-        const bool hov_fwd  = can_fwd && rect_contains(rect_nav_fwd_, mouse_x_, mouse_y_);
-
-        if (hov_back || hov_fwd) {
-            canvas.save();
-            canvas.clip_rrect(rect_nav_pill_, nisaba::BorderRadius::all(pill_h * 0.5f));
-            nisaba::Color ov = dark ? nisaba::Color::from_rgba8(255, 255, 255, 16)
-                                    : nisaba::Color::from_rgba8(0, 0, 0, 12);
-            if (hov_back) canvas.fill_rect(rect_nav_back_, nisaba::Paint(ov));
-            if (hov_fwd)  canvas.fill_rect(rect_nav_fwd_, nisaba::Paint(ov));
-            canvas.restore();
-        }
-
-        // Inner vertical divider (`kDividerInset = 6`)
-        nisaba::Color div_col = dark
-            ? nisaba::Color::from_rgba8(255, 255, 255, 36)
-            : nisaba::Color::from_rgba8(0, 0, 0, 30);
-        canvas.stroke_line(pill_x + seg_sz, pill_y + 6.0f * u,
-                           pill_x + seg_sz, pill_y + pill_h - 6.0f * u,
-                           nisaba::Paint(div_col), nisaba::Stroke{1.0f});
-
-        auto chevron_col = [dark](bool enabled, bool focused) -> nisaba::Color {
-            float a = enabled ? (focused ? 0.90f : 0.55f) : 0.28f;
-            uint8_t a8 = static_cast<uint8_t>(std::round(a * 255.0f));
-            return dark ? nisaba::Color::from_rgba8(255, 255, 255, a8)
-                        : nisaba::Color::from_rgba8(12, 12, 12, a8);
-        };
-
-        vaxp::draw_chevron_left(canvas, rect_nav_back_.left() + seg_sz * 0.5f,
-                                 pill_y + pill_h * 0.5f, 5.2f * u,
-                                 chevron_col(can_back, csd_frame_.is_focused()), u);
-        vaxp::draw_chevron_right(canvas, rect_nav_fwd_.left() + seg_sz * 0.5f,
-                                  pill_y + pill_h * 0.5f, 5.2f * u,
-                                  chevron_col(can_fwd, csd_frame_.is_focused()), u);
-
-        // Page title right beside the pill (smoothly crossfades & slides in sync with page transition)
-        nisaba::Color title_col = csd_frame_.is_focused()
-            ? vaxp::section_label_color(palette_)
-            : palette_.faint;
-        const float title_x = rect_nav_pill_.right() + 12.0f * u;
-        const float title_y = pill_y + 18.0f * u;
-        if (transitioning) {
-            auto tcu = title_col.to_color_u8();
-            float out_a = std::clamp(1.0f - page_t * 1.8f, 0.0f, 1.0f);
-            float in_a  = std::clamp((page_t - 0.12f) / 0.72f, 0.0f, 1.0f);
-            float dir_y = (transition_mode_ == PageTransitionMode::SlideUp) ? 1.0f
-                        : (transition_mode_ == PageTransitionMode::SlideDown) ? -1.0f : 0.0f;
-            float dir_x = (transition_mode_ == PageTransitionMode::SlideForward) ? 1.0f
-                        : (transition_mode_ == PageTransitionMode::SlideBack) ? -1.0f : 0.0f;
-
-            if (out_a > 0.01f) {
-                nisaba::Color oc = nisaba::Color::from_rgba8(
-                    tcu.r, tcu.g, tcu.b, static_cast<uint8_t>(std::lround(tcu.a * out_a)));
-                canvas.draw_text(title_x - dir_x * 10.0f * u * page_t,
-                                 title_y - dir_y * 6.0f * u * page_t,
-                                 title_for(prev_section_), nisaba::Paint(oc), 14.0f * u, "sans");
-            }
-            if (in_a > 0.01f) {
-                nisaba::Color ic = nisaba::Color::from_rgba8(
-                    tcu.r, tcu.g, tcu.b, static_cast<uint8_t>(std::lround(tcu.a * in_a)));
-                canvas.draw_text(title_x + dir_x * 12.0f * u * (1.0f - page_t),
-                                 title_y + dir_y * 8.0f * u * (1.0f - page_t),
-                                 active_title, nisaba::Paint(ic), 14.0f * u, "sans");
-            }
-        } else {
-            canvas.draw_text(title_x, title_y, active_title,
-                             nisaba::Paint(title_col), 14.0f * u, "sans");
-        }
-    }
-
-    // 7. Topmost Layer: VAXP Top-Left Circular Window Controls (Close, Minimize, Maximize)
+    // 6. Topmost Layer: VAXP Circular Window Controls (Close, Minimize, Maximize)
     csd_frame_.render_titlebar(canvas, width_, height_, palette_, scale, "");
 }
 
 bool SettingsApp::handle_mouse_down(float x, float y, int button) {
-    // 0. Check header interactive controls (Back/Forward pill & Search field) before CSD titlebar drag
-    if (button == 1 && rect_contains(rect_nav_pill_, x, y)) {
-        search_focused_ = false;
-        if (rect_contains(rect_nav_back_, x, y) && nav_history_idx_ > 0) {
-            nav_history_idx_--;
-            start_page_transition(nav_history_[nav_history_idx_], PageTransitionMode::SlideBack);
-        } else if (rect_contains(rect_nav_fwd_, x, y) && nav_history_idx_ + 1 < nav_history_.size()) {
-            nav_history_idx_++;
-            start_page_transition(nav_history_[nav_history_idx_], PageTransitionMode::SlideForward);
-        }
-        return true;
-    }
-
+    // 0. Check centered CSD search field before titlebar drag
     if (button == 1) {
         if (rect_search_clear_.width() > 0.0f && rect_contains(rect_search_clear_, x, y)) {
             search_query_.clear();

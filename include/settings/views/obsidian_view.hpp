@@ -36,6 +36,9 @@ private:
 
     std::string bar_style_{"frame"};
     std::string theme_mode_{"dark"};
+    std::string launcher_style_{"fullscreen_classic"};
+    int launcher_category_{0};
+    bool launcher_category_synced_{false};
 
     // Sliders: 0: panel, 1: capsule, 2: window, 3: dock opacity, 4: apps opacity, 5: launcher blur, 6: dock size, 7: dock icon size, 8: dock hover zoom
     float sliders_[9]{0.30f, 0.30f, 0.65f, 0.30f, 0.85f, 0.50f, 0.4286f, 0.5333f, 0.50f};
@@ -68,6 +71,8 @@ private:
     // Hit-test geometries
     std::vector<std::pair<nisaba::Rect, std::string>> rects_bar_style_;
     std::vector<std::pair<nisaba::Rect, std::string>> rects_theme_;
+    std::vector<std::pair<nisaba::Rect, int>> rects_launcher_cats_;
+    std::vector<std::pair<nisaba::Rect, std::string>> rects_launcher_styles_;
     nisaba::Rect rects_sliders_[9]{};
     nisaba::Rect rect_reset_opacity_{};
 

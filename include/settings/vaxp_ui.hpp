@@ -97,16 +97,15 @@ inline bool is_dark(const Palette& pal) noexcept {
     return (static_cast<int>(u8.r) + static_cast<int>(u8.g) + static_cast<int>(u8.b)) < 384;
 }
 
-/// VAXP Card surface (`theme.secondBackground`: #FFFFFF light / #2C2C2D dark).
+/// VAXP Card surface (`theme.secondBackground`: adapts to Dark, Light, Live Theme & window opacity).
 inline nisaba::Color group_fill(const Palette& pal) noexcept {
-    auto g = pal.glass_card.to_color_u8();
-    return nisaba::Color::from_rgba8(g.r, g.g, g.b, std::max<uint8_t>(g.a, is_dark(pal) ? 235 : 255));
+    const float op = std::clamp(pal.surface_opacity, 0.15f, 1.0f);
+    return detail::apply_surface_opacity(pal.glass_card, op);
 }
 
 inline nisaba::Color card_border(const Palette& pal) noexcept {
-    return is_dark(pal)
-        ? nisaba::Color::from_rgba8(255, 255, 255, 12)
-        : nisaba::Color::from_rgba8(0, 0, 0, 10);
+    auto r = pal.rim.to_color_u8();
+    return nisaba::Color::from_rgba8(r.r, r.g, r.b, std::max<uint8_t>(10, static_cast<uint8_t>(r.a * 0.70f)));
 }
 
 /// Exact VAXP ListRow separator (`disabledText @ 10%` light / `30%` dark).
@@ -134,22 +133,33 @@ inline nisaba::Color table_header_fill(const Palette& pal) noexcept {
         : nisaba::Color::from_rgba8(0, 0, 0, 6);
 }
 
-/// Exact VAXP ButtonBackground (`AlternateBackground`: #F2F4F5 light / #3C3C3D dark).
+/// Exact VAXP ButtonBackground (tracks Dark, Light, Live Theme & window opacity).
 inline nisaba::Color button_fill(const Palette& pal, bool hovered) noexcept {
-    if (is_dark(pal)) {
-        return hovered
-            ? nisaba::Color::from_rgba8(72, 72, 74, 255)
-            : nisaba::Color::from_rgba8(60, 60, 61, 255);
-    }
-    return hovered
-        ? nisaba::Color::from_rgba8(230, 233, 237, 255)
-        : nisaba::Color::from_rgba8(242, 244, 245, 255);
+    nisaba::Color base = hovered
+        ? mix_color(pal.glass_card_hover, pal.ink, is_dark(pal) ? 0.08f : 0.06f)
+        : pal.glass_card_hover;
+    const float op = std::clamp(pal.surface_opacity, 0.15f, 1.0f);
+    return detail::apply_surface_opacity(base, hovered ? std::min(1.0f, op * 1.08f) : op);
 }
 
 inline nisaba::Color button_border(const Palette& pal) noexcept {
-    return is_dark(pal)
-        ? nisaba::Color::from_rgba8(255, 255, 255, 18)
-        : nisaba::Color::from_rgba8(0, 0, 0, 14);
+    return pal.rim;
+}
+
+/// Modal dialog glass surface (tracks Dark, Light, Live Theme & window opacity).
+inline nisaba::Color modal_surface(const Palette& pal) noexcept {
+    nisaba::Color base = is_dark(pal) ? pal.sidebar_bg : pal.win_bg;
+    return detail::apply_surface_opacity(base, std::clamp(pal.surface_opacity * 0.96f, 0.18f, 1.0f));
+}
+
+/// Subtle backdrop dim behind modal sheets (adapts to theme polarity & opacity).
+inline nisaba::Color modal_scrim(const Palette& pal) noexcept {
+    const bool dark = is_dark(pal);
+    nisaba::Color tint = dark ? pal.win_bg : nisaba::Color::from_rgba8(18, 20, 26, 255);
+    float alpha = dark
+        ? std::clamp(0.28f + 0.34f * pal.surface_opacity, 0.24f, 0.62f)
+        : std::clamp(0.16f + 0.16f * pal.surface_opacity, 0.14f, 0.32f);
+    return detail::apply_surface_opacity(tint, alpha);
 }
 
 /// Exact VAXP SliderTrack (`black @ 10%` light / `white @ 30%` dark).
@@ -235,9 +245,7 @@ inline void draw_group_box(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& r
                            const Palette& pal, float u) {
     float r = 12.0f * u;
     canvas.fill_round_rect(rect, r, r, nisaba::Paint(group_fill(pal)));
-    if (!is_dark(pal)) {
-        canvas.stroke_round_rect(rect, r, r, nisaba::Paint(card_border(pal)), nisaba::Stroke{0.75f});
-    }
+    canvas.stroke_round_rect(rect, r, r, nisaba::Paint(card_border(pal)), nisaba::Stroke{0.85f});
 }
 
 inline void draw_row_divider(nisaba::gpu::GpuCanvas& canvas, float card_x, float card_w,
@@ -416,6 +424,9 @@ inline void draw_button(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& rect
     }
 
     canvas.fill_round_rect(rect, r, r, nisaba::Paint(bg));
+    if (!primary && !destructive) {
+        canvas.stroke_round_rect(rect, r, r, nisaba::Paint(button_border(pal)), nisaba::Stroke{0.85f});
+    }
 
     float font_sz = 12.2f * u;
     float est_w = static_cast<float>(label.size()) * font_sz * 0.53f;
@@ -438,14 +449,14 @@ inline void draw_segment_item(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
     if (selected) {
         nisaba::Color sel_bg = accent_selected
             ? pal.mint
-            : (is_dark(pal) ? nisaba::Color::from_rgba8(74, 74, 77, 255)
-                            : nisaba::Color::WHITE);
-        if (!accent_selected) {
-            nisaba::effects::DropShadow sh(0.0f, 1.0f * u, 2.0f * u,
-                                           nisaba::Color::from_rgba8(0, 0, 0, is_dark(pal) ? 46 : 30));
-            canvas.draw_round_rect_shadow(rect, r, r, sh);
-        }
+            : (is_dark(pal)
+                ? detail::apply_surface_opacity(mix_color(pal.glass_card_hover, pal.ink, 0.09f),
+                                                std::clamp(pal.surface_opacity, 0.30f, 1.0f))
+                : nisaba::Color::WHITE);
         canvas.fill_round_rect(rect, r, r, nisaba::Paint(sel_bg));
+        if (!accent_selected) {
+            canvas.stroke_round_rect(rect, r, r, nisaba::Paint(button_border(pal)), nisaba::Stroke{0.75f});
+        }
     } else if (hovered) {
         canvas.fill_round_rect(rect, r, r, nisaba::Paint(hover_fill(pal)));
     }
@@ -522,14 +533,14 @@ inline void draw_segmented_control_rects(nisaba::gpu::GpuCanvas& canvas,
 
         nisaba::Color sel_bg = accent_selected
             ? pal.mint
-            : (is_dark(pal) ? nisaba::Color::from_rgba8(74, 74, 77, 255)
-                            : nisaba::Color::WHITE);
-        if (!accent_selected) {
-            nisaba::effects::DropShadow sh(0.0f, 1.0f * u, 2.5f * u,
-                                           nisaba::Color::from_rgba8(0, 0, 0, is_dark(pal) ? 52 : 32));
-            canvas.draw_round_rect_shadow(plate_r, pr, pr, sh);
-        }
+            : (is_dark(pal)
+                ? detail::apply_surface_opacity(mix_color(pal.glass_card_hover, pal.ink, 0.09f),
+                                                std::clamp(pal.surface_opacity, 0.30f, 1.0f))
+                : nisaba::Color::WHITE);
         canvas.fill_round_rect(plate_r, pr, pr, nisaba::Paint(sel_bg));
+        if (!accent_selected) {
+            canvas.stroke_round_rect(plate_r, pr, pr, nisaba::Paint(button_border(pal)), nisaba::Stroke{0.75f});
+        }
     }
 
     // 3. Segment labels with smooth proximity contrast crossfade
@@ -690,6 +701,267 @@ inline void draw_vaxp_theme_tile(nisaba::gpu::GpuCanvas& canvas, float x, float 
     float font_sz = 12.2f * u;
     float lw = static_cast<float>(label.size()) * font_sz * 0.52f;
     canvas.draw_text(x + (w - lw) * 0.5f, y + h + 18.0f * u, label,
+                     nisaba::Paint(selected ? pal.mint : pal.ink), font_sz, "sans");
+}
+
+/// 1:1 VAXP preview tile matching `draw_vaxp_theme_tile` for Launcher Style thumbnails.
+/// Uses the identical 4px inset concentric selection ring, 12px inner radius, soft wallpaper
+/// backdrop, crisp architectural wireframe per launcher layout, and centered label below.
+inline void draw_vaxp_launcher_tile(nisaba::gpu::GpuCanvas& canvas, float x, float y,
+                                    float w, float h, std::string_view style_id,
+                                    const std::string& label, bool selected, bool hovered,
+                                    const Palette& pal, float u) {
+    const float inset = 4.0f * u;
+    const float inner_r = 12.0f * u;
+    const float outer_r = inner_r + inset;
+    auto outer_rect = *nisaba::Rect::from_xywh(x, y, w, h);
+    auto pic_rect = *nisaba::Rect::from_xywh(x + inset, y + inset, w - inset * 2.0f, h - inset * 2.0f);
+
+    // 1. Concentric selection ring (2px accent) or subtle hover ring
+    if (selected) {
+        canvas.stroke_round_rect(outer_rect, outer_r, outer_r, nisaba::Paint(pal.mint), nisaba::Stroke{2.0f * u});
+    } else if (hovered) {
+        canvas.stroke_round_rect(outer_rect, outer_r, outer_r, nisaba::Paint(row_divider(pal)), nisaba::Stroke{1.5f * u});
+    }
+
+    // 2. Clipped miniature desktop preview
+    canvas.save();
+    canvas.clip_rrect(pic_rect, nisaba::BorderRadius::all(inner_r));
+
+    const float px = pic_rect.left();
+    const float py = pic_rect.top();
+    const float pw = pic_rect.width();
+    const float ph = pic_rect.height();
+    const bool dark = is_dark(pal);
+
+    // Matching VAXP pastel mist/peach/sage wallpaper backdrop
+    if (auto bg_grad = nisaba::LinearGradient::create(
+            nisaba::Point{px, py + ph}, nisaba::Point{px + pw, py},
+            {
+                nisaba::GradientStop::create(0.0f, nisaba::Color::from_rgba8(186, 224, 222, 255)),
+                nisaba::GradientStop::create(0.45f, nisaba::Color::from_rgba8(186, 198, 204, 255)),
+                nisaba::GradientStop::create(1.0f, nisaba::Color::from_rgba8(216, 188, 174, 255)),
+            })) {
+        canvas.fill_rect(pic_rect, nisaba::Paint(nisaba::Shader(*bg_grad)));
+    } else {
+        canvas.fill_rect(pic_rect, nisaba::Paint(nisaba::Color::from_rgba8(190, 206, 210, 255)));
+    }
+    canvas.fill_circle(px + pw * 0.48f, py + ph * 0.34f, pw * 0.28f,
+                       nisaba::Paint(nisaba::Color::from_rgba8(232, 196, 176, 145)));
+    if (dark) {
+        canvas.fill_rect(pic_rect, nisaba::Paint(nisaba::Color::from_rgba8(12, 14, 18, 92)));
+    }
+
+    // Surface & glyph tokens matching current theme polarity
+    const nisaba::Color surf = dark ? nisaba::Color::from_rgba8(24, 26, 30, 228)
+                                    : nisaba::Color::from_rgba8(248, 249, 252, 232);
+    const nisaba::Color surf_alt = dark ? nisaba::Color::from_rgba8(38, 41, 48, 235)
+                                        : nisaba::Color::from_rgba8(233, 236, 243, 240);
+    const nisaba::Color surf_rim = dark ? nisaba::Color::from_rgba8(255, 255, 255, 34)
+                                        : nisaba::Color::from_rgba8(0, 0, 0, 24);
+    const nisaba::Color item_col = dark ? nisaba::Color::from_rgba8(235, 240, 248, 155)
+                                        : nisaba::Color::from_rgba8(55, 62, 74, 130);
+    const nisaba::Color item_dim = dark ? nisaba::Color::from_rgba8(235, 240, 248, 72)
+                                        : nisaba::Color::from_rgba8(55, 62, 74, 62);
+    const nisaba::Color acc = pal.mint;
+    auto acc_soft = acc;
+    acc_soft.apply_opacity(0.42f);
+
+    auto draw_panel = [&](float rx, float ry, float rw, float rh, float rr) {
+        auto r = *nisaba::Rect::from_xywh(rx, ry, rw, rh);
+        canvas.fill_round_rect(r, rr, rr, nisaba::Paint(surf));
+        canvas.stroke_round_rect(r, rr, rr, nisaba::Paint(surf_rim), nisaba::Stroke{0.8f * u});
+    };
+    auto draw_pill = [&](float rx, float ry, float rw, float rh, nisaba::Color c) {
+        float rr = rh * 0.5f;
+        canvas.fill_round_rect(*nisaba::Rect::from_xywh(rx, ry, rw, rh), rr, rr, nisaba::Paint(c));
+    };
+    auto draw_icon_grid = [&](float gx, float gy, float gw, float gh, int cols, int rows, float r_ico, bool accent_first) {
+        const float cw = gw / static_cast<float>(cols);
+        const float ch = gh / static_cast<float>(rows);
+        const float sz = std::max(2.5f * u, std::min(cw, ch) * 0.56f);
+        for (int row = 0; row < rows; ++row) {
+            for (int col = 0; col < cols; ++col) {
+                float ix = gx + (static_cast<float>(col) + 0.5f) * cw - sz * 0.5f;
+                float iy = gy + (static_cast<float>(row) + 0.5f) * ch - sz * 0.5f;
+                nisaba::Color c = (accent_first && row == 0 && col == 0) ? acc : item_col;
+                canvas.fill_round_rect(*nisaba::Rect::from_xywh(ix, iy, sz, sz), r_ico, r_ico, nisaba::Paint(c));
+            }
+        }
+    };
+    auto draw_rows = [&](float lx, float ly, float lw, float lh, int count, bool accent_first) {
+        const float step = lh / static_cast<float>(count);
+        const float rh = std::max(2.5f * u, step * 0.68f);
+        for (int i = 0; i < count; ++i) {
+            float ry = ly + static_cast<float>(i) * step;
+            auto r = *nisaba::Rect::from_xywh(lx, ry, lw, rh);
+            canvas.fill_round_rect(r, 2.0f * u, 2.0f * u, nisaba::Paint((accent_first && i == 0) ? acc_soft : surf_alt));
+            canvas.fill_round_rect(*nisaba::Rect::from_xywh(lx + 2.5f * u, ry + rh * 0.25f, rh * 0.5f, rh * 0.5f),
+                                   1.2f * u, 1.2f * u, nisaba::Paint((accent_first && i == 0) ? acc : item_col));
+            canvas.fill_round_rect(*nisaba::Rect::from_xywh(lx + rh + 3.0f * u, ry + rh * 0.36f, lw * 0.45f, rh * 0.28f),
+                                   1.0f * u, 1.0f * u, nisaba::Paint(item_dim));
+        }
+    };
+
+    if (style_id == "fullscreen_classic") {
+        canvas.fill_rect(pic_rect, nisaba::Paint(dark ? nisaba::Color::from_rgba8(14, 16, 20, 145)
+                                                      : nisaba::Color::from_rgba8(244, 246, 250, 155)));
+        draw_pill(px + pw * 0.28f, py + 7.0f * u, pw * 0.44f, 6.0f * u, surf_alt);
+        draw_icon_grid(px + 10.0f * u, py + 17.0f * u, pw - 20.0f * u, ph - 29.0f * u, 5, 3, 2.2f * u, false);
+        for (int d = 0; d < 3; ++d) {
+            float dx = px + pw * 0.5f + static_cast<float>(d - 1) * 5.0f * u;
+            canvas.fill_circle(dx, py + ph - 6.0f * u, 1.4f * u, nisaba::Paint(d == 0 ? acc : item_dim));
+        }
+    } else if (style_id == "fullscreen_hub") {
+        canvas.fill_rect(pic_rect, nisaba::Paint(dark ? nisaba::Color::from_rgba8(14, 16, 20, 140)
+                                                      : nisaba::Color::from_rgba8(244, 246, 250, 150)));
+        // Left full-height sidebar panel + flush-left active indicator
+        canvas.fill_rect(*nisaba::Rect::from_xywh(px, py, pw * 0.21f, ph), nisaba::Paint(surf));
+        canvas.fill_round_rect(*nisaba::Rect::from_xywh(px, py + 10.0f * u, 2.0f * u, 7.0f * u),
+                               1.0f * u, 1.0f * u, nisaba::Paint(acc));
+        for (int i = 0; i < 4; ++i) {
+            draw_pill(px + 5.0f * u, py + (12.0f + static_cast<float>(i) * 8.5f) * u,
+                      pw * 0.12f, 2.6f * u, i == 0 ? item_col : item_dim);
+        }
+        // Center capsule search + 2-row Quick Access
+        const float cx0 = px + pw * 0.24f;
+        const float cw = pw * 0.48f;
+        draw_pill(cx0 + cw * 0.16f, py + 8.0f * u, cw * 0.68f, 6.0f * u, surf_alt);
+        draw_icon_grid(cx0 + 2.0f * u, py + 20.0f * u, cw - 4.0f * u, ph - 30.0f * u, 4, 2, 2.2f * u, true);
+        // Right floating glass island
+        draw_panel(px + pw * 0.74f, py + 5.0f * u, pw * 0.22f, ph - 10.0f * u, 5.0f * u);
+        canvas.fill_circle(px + pw * 0.85f, py + ph * 0.50f, 5.5f * u, nisaba::Paint(acc_soft));
+    } else if (style_id == "fullscreen_bento") {
+        canvas.fill_rect(pic_rect, nisaba::Paint(dark ? nisaba::Color::from_rgba8(14, 16, 20, 145)
+                                                      : nisaba::Color::from_rgba8(244, 246, 250, 155)));
+        draw_pill(px + 9.0f * u, py + 7.0f * u, pw * 0.48f, 6.0f * u, surf_alt);
+        const float gx = px + 9.0f * u, gy = py + 18.0f * u;
+        const float cw = (pw - 24.0f * u) / 3.0f, ch = (ph - 29.0f * u) / 2.0f;
+        for (int r = 0; r < 2; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                float bx = gx + static_cast<float>(c) * (cw + 3.0f * u);
+                float by = gy + static_cast<float>(r) * (ch + 3.0f * u);
+                draw_panel(bx, by, cw, ch, 3.5f * u);
+                canvas.fill_round_rect(*nisaba::Rect::from_xywh(bx + 3.0f * u, by + ch * 0.28f, ch * 0.44f, ch * 0.44f),
+                                       1.5f * u, 1.5f * u, nisaba::Paint((r == 0 && c == 0) ? acc : item_col));
+            }
+        }
+    } else if (style_id == "fullscreen_compact") {
+        canvas.fill_rect(pic_rect, nisaba::Paint(dark ? nisaba::Color::from_rgba8(14, 16, 20, 145)
+                                                      : nisaba::Color::from_rgba8(244, 246, 250, 155)));
+        draw_pill(px + pw * 0.26f, py + 6.0f * u, pw * 0.48f, 5.5f * u, surf_alt);
+        draw_icon_grid(px + 7.0f * u, py + 15.0f * u, pw - 14.0f * u, ph - 21.0f * u, 6, 4, 1.6f * u, false);
+    } else if (style_id == "fullscreen_editorial") {
+        canvas.fill_rect(pic_rect, nisaba::Paint(dark ? nisaba::Color::from_rgba8(14, 16, 20, 140)
+                                                      : nisaba::Color::from_rgba8(244, 246, 250, 150)));
+        draw_panel(px + 5.0f * u, py + 5.0f * u, pw * 0.30f, ph - 10.0f * u, 5.0f * u);
+        draw_pill(px + 8.5f * u, py + 11.0f * u, pw * 0.19f, 4.0f * u, acc);
+        draw_pill(px + 8.5f * u, py + 19.0f * u, pw * 0.23f, 5.0f * u, surf_alt);
+        draw_icon_grid(px + pw * 0.39f, py + 9.0f * u, pw * 0.56f, ph - 16.0f * u, 4, 3, 2.0f * u, false);
+    } else if (style_id == "spotlight_command") {
+        const float cw = pw * 0.72f, ch = ph * 0.74f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        draw_pill(cx + 5.0f * u, cy + 5.0f * u, cw - 10.0f * u, 6.5f * u, surf_alt);
+        draw_rows(cx + 5.0f * u, cy + 15.0f * u, cw - 10.0f * u, ch - 19.0f * u, 4, true);
+    } else if (style_id == "rofi_banner") {
+        const float cw = pw * 0.74f, ch = ph * 0.78f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        auto ban = *nisaba::Rect::from_xywh(cx + 3.0f * u, cy + 3.0f * u, cw - 6.0f * u, ch * 0.36f);
+        canvas.fill_round_rect(ban, 4.0f * u, 4.0f * u, nisaba::Paint(acc_soft));
+        draw_pill(ban.left() + 4.0f * u, ban.bottom() - 7.5f * u, ban.width() - 8.0f * u, 5.0f * u, surf);
+        draw_rows(cx + 4.0f * u, ban.bottom() + 4.0f * u, (cw - 11.0f * u) * 0.5f, ch * 0.52f, 3, true);
+        draw_rows(cx + 7.0f * u + (cw - 11.0f * u) * 0.5f, ban.bottom() + 4.0f * u, (cw - 11.0f * u) * 0.5f, ch * 0.52f, 3, false);
+    } else if (style_id == "rofi_sidebar") {
+        const float cw = pw * 0.78f, ch = ph * 0.76f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        auto art = *nisaba::Rect::from_xywh(cx + 3.0f * u, cy + 3.0f * u, cw * 0.34f, ch - 6.0f * u);
+        canvas.fill_round_rect(art, 4.0f * u, 4.0f * u, nisaba::Paint(acc_soft));
+        const float rx = art.right() + 4.0f * u;
+        const float rw = cx + cw - rx - 4.0f * u;
+        draw_pill(rx, cy + 5.0f * u, rw, 5.5f * u, surf_alt);
+        draw_rows(rx, cy + 13.5f * u, rw, ch - 18.0f * u, 4, true);
+    } else if (style_id == "raycast_split") {
+        const float cw = pw * 0.82f, ch = ph * 0.74f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        draw_pill(cx + 5.0f * u, cy + 5.0f * u, cw - 10.0f * u, 6.0f * u, surf_alt);
+        const float lw = (cw - 14.0f * u) * 0.54f;
+        draw_rows(cx + 5.0f * u, cy + 14.5f * u, lw, ch - 19.0f * u, 4, true);
+        auto insp = *nisaba::Rect::from_xywh(cx + 9.0f * u + lw, cy + 14.5f * u, cw - 14.0f * u - lw, ch - 19.5f * u);
+        canvas.fill_round_rect(insp, 4.0f * u, 4.0f * u, nisaba::Paint(surf_alt));
+        canvas.fill_round_rect(*nisaba::Rect::from_xywh(insp.left() + insp.width() * 0.28f, insp.top() + 5.0f * u,
+                                                        insp.width() * 0.44f, insp.width() * 0.44f),
+                               3.0f * u, 3.0f * u, nisaba::Paint(acc));
+    } else if (style_id == "start_menu_center") {
+        const float cw = pw * 0.66f, ch = ph * 0.72f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + ph - ch - 7.0f * u;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        draw_pill(cx + 5.0f * u, cy + 5.0f * u, cw - 10.0f * u, 5.5f * u, surf_alt);
+        draw_icon_grid(cx + 5.0f * u, cy + 13.0f * u, cw - 10.0f * u, ch - 18.0f * u, 4, 2, 2.0f * u, false);
+        draw_pill(px + pw * 0.35f, py + ph - 4.5f * u, pw * 0.30f, 2.8f * u, surf);
+    } else if (style_id == "start_menu_left") {
+        const float cw = pw * 0.54f, ch = ph * 0.74f;
+        const float cx = px + 6.0f * u, cy = py + ph - ch - 7.0f * u;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        draw_icon_grid(cx + 4.0f * u, cy + 6.0f * u, cw - 8.0f * u, ch - 18.0f * u, 3, 2, 2.0f * u, true);
+        draw_pill(cx + 4.0f * u, cy + ch - 9.0f * u, cw - 8.0f * u, 5.5f * u, surf_alt);
+        draw_pill(px + 6.0f * u, py + ph - 4.5f * u, pw * 0.28f, 2.8f * u, surf);
+    } else if (style_id == "floating_pill_grid") {
+        const float cw = pw * 0.76f, ch = ph * 0.68f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        draw_panel(cx, cy, cw, ch, 9.0f * u);
+        draw_pill(cx + 7.0f * u, cy + 5.5f * u, cw - 14.0f * u, 5.5f * u, surf_alt);
+        draw_icon_grid(cx + 6.0f * u, cy + 13.5f * u, cw - 12.0f * u, ch - 18.5f * u, 4, 2, 2.2f * u, false);
+    } else if (style_id == "minimal_list_card") {
+        const float cw = pw * 0.50f, ch = ph * 0.78f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        draw_panel(cx, cy, cw, ch, 6.0f * u);
+        draw_pill(cx + 4.0f * u, cy + 4.5f * u, cw - 8.0f * u, 5.5f * u, surf_alt);
+        draw_rows(cx + 4.0f * u, cy + 13.0f * u, cw - 8.0f * u, ch - 17.0f * u, 4, true);
+    } else if (style_id == "blade_left") {
+        const float cw = pw * 0.42f;
+        draw_panel(px + 4.0f * u, py + 4.0f * u, cw, ph - 8.0f * u, 5.0f * u);
+        draw_pill(px + 7.5f * u, py + 8.5f * u, cw - 7.0f * u, 5.0f * u, surf_alt);
+        draw_icon_grid(px + 7.5f * u, py + 16.5f * u, cw - 7.0f * u, ph - 24.0f * u, 2, 3, 2.0f * u, true);
+    } else if (style_id == "blade_right") {
+        const float cw = pw * 0.42f;
+        const float cx = px + pw - cw - 4.0f * u;
+        draw_panel(cx, py + 4.0f * u, cw, ph - 8.0f * u, 5.0f * u);
+        draw_pill(cx + 3.5f * u, py + 8.5f * u, cw - 7.0f * u, 5.0f * u, surf_alt);
+        draw_rows(cx + 3.5f * u, py + 16.5f * u, cw - 7.0f * u, ph - 24.0f * u, 4, true);
+    } else if (style_id == "top_ribbon") {
+        const float ch = ph * 0.56f;
+        draw_panel(px + 5.0f * u, py + 4.0f * u, pw - 10.0f * u, ch, 5.5f * u);
+        draw_pill(px + 10.0f * u, py + 8.0f * u, pw * 0.40f, 5.0f * u, surf_alt);
+        draw_icon_grid(px + 9.0f * u, py + 15.0f * u, pw - 18.0f * u, ch - 14.0f * u, 5, 2, 1.8f * u, false);
+    } else {
+        // cyber_terminal (sharp HUD box + accent corner ticks)
+        const float cw = pw * 0.72f, ch = ph * 0.74f;
+        const float cx = px + (pw - cw) * 0.5f, cy = py + (ph - ch) * 0.5f;
+        auto box = *nisaba::Rect::from_xywh(cx, cy, cw, ch);
+        canvas.fill_rect(box, nisaba::Paint(nisaba::Color::from_rgba8(14, 18, 24, 240)));
+        canvas.stroke_rect(box, nisaba::Paint(acc), nisaba::Stroke{1.0f * u});
+        canvas.fill_rect(*nisaba::Rect::from_xywh(cx + 4.0f * u, cy + 5.0f * u, cw - 8.0f * u, 5.5f * u),
+                         nisaba::Paint(nisaba::Color::from_rgba8(28, 36, 46, 255)));
+        canvas.fill_rect(*nisaba::Rect::from_xywh(cx + 6.0f * u, cy + 6.8f * u, 4.0f * u, 2.0f * u),
+                         nisaba::Paint(acc));
+        draw_rows(cx + 4.0f * u, cy + 13.5f * u, cw - 8.0f * u, ch - 18.0f * u, 4, true);
+    }
+
+    canvas.restore();
+
+    // Subtle hairline inside unselected thumbnail
+    if (!selected) {
+        canvas.stroke_round_rect(pic_rect, inner_r, inner_r, nisaba::Paint(card_border(pal)), nisaba::Stroke{0.8f});
+    }
+
+    // Centered label beneath thumbnail (accent when selected, ink when unselected)
+    const float font_sz = 11.4f * u;
+    const float lw = static_cast<float>(label.size()) * font_sz * 0.52f;
+    canvas.draw_text(x + (w - lw) * 0.5f, y + h + 17.5f * u, label,
                      nisaba::Paint(selected ? pal.mint : pal.ink), font_sz, "sans");
 }
 
@@ -1158,7 +1430,8 @@ inline void draw_text_field(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& 
                             const Palette& pal, float u) {
     float rad = 8.0f * u;
     nisaba::Color bg = enabled
-        ? (is_dark(pal) ? nisaba::Color::from_rgba8(255, 255, 255, 16) : nisaba::Color::from_rgba8(242, 244, 246, 255))
+        ? detail::apply_surface_opacity(is_dark(pal) ? pal.win_bg : pal.glass_card_hover,
+                                        std::clamp(pal.surface_opacity, 0.25f, 1.0f))
         : recessed_fill(pal);
     canvas.fill_round_rect(rect, rad, rad, nisaba::Paint(bg));
 

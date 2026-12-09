@@ -9,6 +9,47 @@
 
 namespace settings {
 
+namespace {
+
+struct LauncherStyleOpt {
+    const char* id;
+    const char* label;
+    int category; // 0: Fullscreen, 1: Spotlight, 2: Popover, 3: Blades
+};
+
+constexpr LauncherStyleOpt kLauncherStyles[] = {
+    // 0: Fullscreen (5)
+    {"fullscreen_classic",   "Classic Grid",    0},
+    {"fullscreen_hub",       "Obsidian Hub",    0},
+    {"fullscreen_bento",     "Bento Cards",     0},
+    {"fullscreen_compact",   "Compact 8x5",     0},
+    {"fullscreen_editorial", "Editorial Hero",  0},
+    // 1: Spotlight & Rofi (4)
+    {"spotlight_command",    "Spotlight",       1},
+    {"rofi_banner",          "Rofi Banner",     1},
+    {"rofi_sidebar",         "Rofi Sidebar",    1},
+    {"raycast_split",        "Dual Inspector",  1},
+    // 2: Popover & Start (4)
+    {"start_menu_center",    "Start Center",    2},
+    {"start_menu_left",      "Start Corner",    2},
+    {"floating_pill_grid",   "Glass Island",    2},
+    {"minimal_list_card",    "Minimal List",    2},
+    // 3: Blades & Rice (4)
+    {"blade_left",           "Left Blade",      3},
+    {"blade_right",          "Right Blade",     3},
+    {"top_ribbon",           "Top Ribbon",      3},
+    {"cyber_terminal",       "Cyber Terminal",  3},
+};
+
+int category_for_launcher_style(std::string_view id) noexcept {
+    for (const auto& s : kLauncherStyles) {
+        if (id == s.id) return s.category;
+    }
+    return 0;
+}
+
+} // namespace
+
 ObsidianView::ObsidianView() {
     sync_from_config();
 }
@@ -20,6 +61,12 @@ void ObsidianView::sync_from_config() {
         if (cfg.appearance.theme == "glass") theme_mode_ = "dark";
         else if (cfg.appearance.theme == "retro") theme_mode_ = "light";
         else theme_mode_ = cfg.appearance.theme;
+    }
+    std::string cfg_lstyle = cfg.appearance.launcher_style.empty() ? "fullscreen_classic" : cfg.appearance.launcher_style;
+    if (!launcher_category_synced_ || cfg_lstyle != launcher_style_) {
+        launcher_style_ = cfg_lstyle;
+        launcher_category_ = category_for_launcher_style(launcher_style_);
+        launcher_category_synced_ = true;
     }
 
     if (dragging_slider_ != 0) sliders_[0] = std::clamp(cfg.appearance.island_panel_opacity, 0.0f, 1.0f);
@@ -57,6 +104,8 @@ void ObsidianView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     last_content_rect_ = content_rect;
     rects_bar_style_.clear();
     rects_theme_.clear();
+    rects_launcher_cats_.clear();
+    rects_launcher_styles_.clear();
     rects_slideshow_intervals_.clear();
     rects_notif_max_.clear();
 
@@ -124,6 +173,79 @@ void ObsidianView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
             rects_bar_style_.push_back({mrects[i], modes[i].id});
         }
         cy += row_h + 24.0f * u; // metrics::sectionSpacing = 24
+    }
+
+    // ── 1b. Launcher Style (Native VAXP Segmented Category + Preview Tile Grid) ──
+    cy += vaxp::draw_section_header(canvas, cx, cy, "Launcher Style", pal, u);
+    {
+        std::vector<const LauncherStyleOpt*> cat_styles;
+        for (const auto& s : kLauncherStyles) {
+            if (s.category == launcher_category_) cat_styles.push_back(&s);
+        }
+
+        const float tile_w = 108.0f * u;
+        const float tile_h = 76.0f * u;
+        const float label_h = 24.0f * u;
+        const float cell_h = tile_h + label_h;
+        const float row_gap = 14.0f * u;
+        const float inner_pad_x = 16.0f * u;
+        const float grid_pad_top = 14.0f * u;
+        const float grid_pad_bot = 14.0f * u;
+        const float inner_w = std::max(tile_w, avail_w - inner_pad_x * 2.0f);
+
+        int cols = 4;
+        if (inner_w < tile_w * 4.0f + 24.0f * u) cols = 3;
+        if (inner_w < tile_w * 3.0f + 16.0f * u) cols = 2;
+        const int rows = std::max(1, (static_cast<int>(cat_styles.size()) + cols - 1) / cols);
+
+        const float grid_h = grid_pad_top + static_cast<float>(rows) * cell_h +
+                             static_cast<float>(rows - 1) * row_gap + grid_pad_bot;
+        const float card_h = row_h + grid_h;
+
+        vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
+
+        // Top row: Category label + VAXP Segmented Control
+        canvas.draw_text(cx + 16.0f * u, cy + row_h * 0.5f + 4.5f * u, "Style Category", title_p, 13.0f * u, "sans");
+        {
+            const float tray_w = std::min(296.0f * u, std::max(210.0f * u, avail_w - 150.0f * u));
+            const float tray_h = 30.0f * u;
+            const float tray_x = cx + avail_w - tray_w - 16.0f * u;
+            const float tray_y = cy + (row_h - tray_h) * 0.5f;
+            auto crects = vaxp::draw_segmented_control(
+                canvas, *nisaba::Rect::from_xywh(tray_x, tray_y, tray_w, tray_h),
+                {"Fullscreen", "Spotlight", "Popover", "Blades"},
+                launcher_category_, mouse_x_, mouse_y_, pal, u, "seg:obsidian:launcher_cat");
+            for (int i = 0; i < static_cast<int>(crects.size()); ++i) {
+                rects_launcher_cats_.push_back({crects[i], i});
+            }
+        }
+
+        const float gy0 = cy + row_h;
+        vaxp::draw_row_divider(canvas, cx, avail_w, gy0, pal, u);
+
+        // Miniature VAXP wireframe preview tiles matching the Light / Dark / Auto cards
+        const float col_gap = (cols > 1)
+            ? std::min(24.0f * u, std::max(8.0f * u, (inner_w - tile_w * static_cast<float>(cols)) / static_cast<float>(cols - 1)))
+            : 0.0f;
+        const float tx0 = cx + inner_pad_x;
+        const float ty0 = gy0 + grid_pad_top;
+
+        for (size_t idx = 0; idx < cat_styles.size(); ++idx) {
+            const auto* opt = cat_styles[idx];
+            const int c = static_cast<int>(idx) % cols;
+            const int r = static_cast<int>(idx) / cols;
+            const float tx = tx0 + static_cast<float>(c) * (tile_w + col_gap);
+            const float ty = ty0 + static_cast<float>(r) * (cell_h + row_gap);
+            auto hit_r = *nisaba::Rect::from_xywh(tx, ty, tile_w, cell_h);
+            rects_launcher_styles_.push_back({hit_r, opt->id});
+
+            const bool sel = (launcher_style_ == opt->id);
+            const bool hov = rect_contains(hit_r, mouse_x_, mouse_y_);
+            vaxp::draw_vaxp_launcher_tile(canvas, tx, ty, tile_w, tile_h,
+                                          opt->id, opt->label, sel, hov, pal, u);
+        }
+
+        cy += card_h + 24.0f * u;
     }
 
     // ── 2. Dock & Desktop (VAXP List Card) ─────────────────────────────
@@ -332,6 +454,21 @@ bool ObsidianView::handle_pointer_down(float x, float y) {
             } else {
                 cfg.set_theme(th);
             }
+            return true;
+        }
+    }
+
+    for (const auto& [r, cat] : rects_launcher_cats_) {
+        if (rect_contains(r, x, y)) {
+            launcher_category_ = cat;
+            return true;
+        }
+    }
+
+    for (const auto& [r, style_id] : rects_launcher_styles_) {
+        if (rect_contains(r, x, y)) {
+            launcher_style_ = style_id;
+            cfg.set_launcher_style(style_id);
             return true;
         }
     }

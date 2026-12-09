@@ -135,6 +135,7 @@ bool ConfigService::apply_key_value_locked(const std::string& key, const std::st
     else if (key == "wallpaper.slideshow_interval") config_.wallpaper.slideshow_interval_min = std::max(1, parse_int(val, 15));
     else if (key == "appearance.bar_style") config_.appearance.bar_style = val;
     else if (key == "appearance.theme") config_.appearance.theme = val;
+    else if (key == "appearance.launcher_style") config_.appearance.launcher_style = val;
     else if (key == "appearance.audio_visualizer") config_.appearance.audio_visualizer = parse_bool(val, true);
     else if (key == "appearance.border_radius") config_.appearance.border_radius = parse_float(val, 18.0f);
     else if (key == "appearance.accent_color") config_.appearance.accent_color = val;
@@ -391,6 +392,8 @@ void ConfigService::write_default_config(const std::string& filepath) {
         << "bar_style = frame\n\n"
         << "# UI theme palette: glass | retro\n"
         << "theme = glass\n\n"
+        << "# Application launcher layout style\n"
+        << "launcher_style = fullscreen_classic\n\n"
         << "# Enable live audio FFT spectrum visualizer\n"
         << "audio_visualizer = true\n\n"
         << "# Corner border radius for cards and frames\n"
@@ -477,6 +480,7 @@ void ConfigService::parse_config_file(const std::string& filepath) {
         } else if (current_section == "appearance") {
             if (key == "bar_style") config_.appearance.bar_style = val;
             else if (key == "theme") config_.appearance.theme = val;
+            else if (key == "launcher_style") config_.appearance.launcher_style = val;
             else if (key == "audio_visualizer") config_.appearance.audio_visualizer = parse_bool(val, true);
             else if (key == "border_radius") config_.appearance.border_radius = parse_float(val, 18.0f);
             else if (key == "accent_color") config_.appearance.accent_color = val;
@@ -578,6 +582,7 @@ void ConfigService::serialize_config_file(const std::string& filepath) {
         << "[appearance]\n"
         << "bar_style = " << config_.appearance.bar_style << "\n"
         << "theme = " << config_.appearance.theme << "\n"
+        << "launcher_style = " << config_.appearance.launcher_style << "\n"
         << "audio_visualizer = " << (config_.appearance.audio_visualizer ? "true" : "false") << "\n"
         << "border_radius = " << config_.appearance.border_radius << "\n"
         << "accent_color = " << config_.appearance.accent_color << "\n"
@@ -722,6 +727,15 @@ void ConfigService::set_theme(const std::string& theme) {
         config_.appearance.theme = theme;
     }
     if (!ipc_send_set("appearance.theme", theme)) save();
+}
+
+void ConfigService::set_launcher_style(const std::string& style) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (config_.appearance.launcher_style == style) return;
+        config_.appearance.launcher_style = style;
+    }
+    if (!ipc_send_set("appearance.launcher_style", style)) save();
 }
 
 void ConfigService::set_audio_visualizer(bool enabled) {

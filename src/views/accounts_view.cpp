@@ -1147,11 +1147,10 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     scroll_y_ = std::clamp(scroll_y_, 0.0f, max_scroll_);
     vaxp::draw_scrollbar(canvas, content_rect, scroll_y_, max_scroll_, total_h, pal, u);
 
-    // ── 3. Modal VAXP Dialog Sheets ──
+    // ── 3. Modal VAXP Dialog Sheets (Theme & Window Opacity Adaptive) ──
     if (modal_ == ModalKind::None) return;
 
-    const bool dark = vaxp::is_dark(pal);
-    canvas.fill_rect(content_rect, nisaba::Paint(nisaba::Color::from_rgba8(0, 0, 0, dark ? 128 : 72)));
+    canvas.fill_rect(content_rect, nisaba::Paint(vaxp::modal_scrim(pal)));
 
     const UserAccountInfo* sel_acc = nullptr;
     for (const auto& acc : snap_users) {
@@ -1169,12 +1168,9 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
         float dy = content_rect.top() + (content_rect.height() - dh) * 0.5f;
         rect_modal_card_ = *nisaba::Rect::from_xywh(dx, dy, dw, dh);
         float rad = 14.0f * u;
-        nisaba::effects::DropShadow sh(0.0f, 10.0f * u, 28.0f * u, nisaba::Color::from_rgba8(0, 0, 0, dark ? 140 : 65));
-        canvas.draw_round_rect_shadow(rect_modal_card_, rad, rad, sh);
-        nisaba::Color surf = dark ? nisaba::Color::from_rgba8(34, 34, 36, 255) : nisaba::Color::from_rgba8(245, 246, 250, 255);
-        canvas.fill_round_rect(rect_modal_card_, rad, rad, nisaba::Paint(surf));
+        canvas.fill_round_rect(rect_modal_card_, rad, rad, nisaba::Paint(vaxp::modal_surface(pal)));
         canvas.stroke_round_rect(rect_modal_card_, rad, rad,
-                                 nisaba::Paint(nisaba::Color::from_rgba8(dark ? 255 : 0, dark ? 255 : 0, dark ? 255 : 0, 28)),
+                                 nisaba::Paint(pal.rim),
                                  nisaba::Stroke{1.0f});
         float tw = static_cast<float>(title.size()) * 7.2f * u;
         canvas.draw_text(dx + (dw - tw) * 0.5f, dy + 28.0f * u, title, nisaba::Paint(pal.ink), 14.2f * u, "sans");

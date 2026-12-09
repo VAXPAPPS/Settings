@@ -117,20 +117,14 @@ void draw_delete_x_btn(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& r,
 float draw_vaxp_modal_shell(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& content_rect,
                                 float dw, float dh, const std::string& title,
                                 const Palette& pal, float u, nisaba::Rect& out_card) {
-    const bool dark = vaxp::is_dark(pal);
-    canvas.fill_rect(content_rect, nisaba::Paint(nisaba::Color::from_rgba8(0, 0, 0, dark ? 128 : 72)));
+    canvas.fill_rect(content_rect, nisaba::Paint(vaxp::modal_scrim(pal)));
     float dx = content_rect.left() + (content_rect.width() - dw) * 0.5f;
     float dy = content_rect.top() + (content_rect.height() - dh) * 0.5f;
     out_card = *nisaba::Rect::from_xywh(dx, dy, dw, dh);
     float rad = 14.0f * u;
-    nisaba::effects::DropShadow sh(0.0f, 10.0f * u, 28.0f * u,
-                                   nisaba::Color::from_rgba8(0, 0, 0, dark ? 140 : 65));
-    canvas.draw_round_rect_shadow(out_card, rad, rad, sh);
-    nisaba::Color surf = dark ? nisaba::Color::from_rgba8(34, 34, 36, 255)
-                              : nisaba::Color::from_rgba8(245, 246, 250, 255);
-    canvas.fill_round_rect(out_card, rad, rad, nisaba::Paint(surf));
+    canvas.fill_round_rect(out_card, rad, rad, nisaba::Paint(vaxp::modal_surface(pal)));
     canvas.stroke_round_rect(out_card, rad, rad,
-                             nisaba::Paint(nisaba::Color::from_rgba8(dark ? 255 : 0, dark ? 255 : 0, dark ? 255 : 0, 28)),
+                             nisaba::Paint(pal.rim),
                              nisaba::Stroke{1.0f});
     float tw = static_cast<float>(title.size()) * 7.2f * u;
     canvas.draw_text(dx + (dw - tw) * 0.5f, dy + 28.0f * u, title, nisaba::Paint(pal.ink), 14.2f * u, "sans");

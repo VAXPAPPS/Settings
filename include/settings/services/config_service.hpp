@@ -22,6 +22,7 @@ struct WallpaperConfig {
 struct AppearanceConfig {
     std::string bar_style{"frame"}; // "frame" or "island"
     std::string theme{"dark"};       // "dark", "light", or "live"
+    std::string launcher_style{"fullscreen_classic"};
     bool audio_visualizer{true};
     float border_radius{18.0f};
     std::string accent_color{"#50e3c2"};
@@ -143,6 +144,7 @@ public:
     void set_wallpaper_slideshow_interval(int minutes);
     void set_bar_style(const std::string& style);
     void set_theme(const std::string& theme);
+    void set_launcher_style(const std::string& style);
     void set_audio_visualizer(bool enabled);
     void set_island_panel_opacity(float opacity);
     void set_island_capsule_opacity(float opacity);

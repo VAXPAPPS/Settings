@@ -169,6 +169,7 @@ struct Palette {
     nisaba::Color switch_off{nisaba::Color::from_rgba8(255, 255, 255, 51)};    // Text @ 20%
     nisaba::Color alert{nisaba::Color::from_rgba8(255, 69, 58, 255)};          // #FF453A
     nisaba::Color success{nisaba::Color::from_rgba8(46, 195, 71, 255)};        // #2EC347
+    float surface_opacity{0.85f};
 
     /// Official VAXP Dark Mode Theme (`Theme::dark()`)
     static constexpr Palette dark() noexcept {
@@ -289,6 +290,7 @@ struct Palette {
         p.switch_off   = detail::lerp_color(a.switch_off,   b.switch_off,   t);
         p.alert        = detail::lerp_color(a.alert,        b.alert,        t);
         p.success      = detail::lerp_color(a.success,      b.success,      t);
+        p.surface_opacity = a.surface_opacity + (b.surface_opacity - a.surface_opacity) * t;
         return p;
     }
 

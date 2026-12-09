@@ -120,9 +120,6 @@ private:
     nisaba::Rect rect_search_bar_;
     nisaba::Rect rect_search_clear_;
     UserAccountInfo current_user_;
-    nisaba::Rect rect_nav_pill_;
-    nisaba::Rect rect_nav_back_;
-    nisaba::Rect rect_nav_fwd_;
 
     std::string search_query_;
     bool search_focused_{false};

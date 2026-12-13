@@ -133,9 +133,13 @@ bool ConfigService::apply_key_value_locked(const std::string& key, const std::st
     else if (key == "wallpaper.mode") config_.wallpaper.mode = val;
     else if (key == "wallpaper.slideshow") config_.wallpaper.slideshow = parse_bool(val, false);
     else if (key == "wallpaper.slideshow_interval") config_.wallpaper.slideshow_interval_min = std::max(1, parse_int(val, 15));
+    else if (key == "wallpaper.transition") config_.wallpaper.transition = val.empty() ? "random" : val;
+    else if (key == "system.locale") config_.system.locale = val.empty() ? "en_US" : val;
     else if (key == "appearance.bar_style") config_.appearance.bar_style = val;
     else if (key == "appearance.theme") config_.appearance.theme = val;
     else if (key == "appearance.launcher_style") config_.appearance.launcher_style = val;
+    else if (key == "appearance.lock_style") config_.appearance.lock_style = val;
+    else if (key == "appearance.wallpaper_style") config_.appearance.wallpaper_style = val;
     else if (key == "appearance.audio_visualizer") config_.appearance.audio_visualizer = parse_bool(val, true);
     else if (key == "appearance.border_radius") config_.appearance.border_radius = parse_float(val, 18.0f);
     else if (key == "appearance.accent_color") config_.appearance.accent_color = val;
@@ -387,6 +391,10 @@ void ConfigService::write_default_config(const std::string& filepath) {
         << "slideshow = false\n\n"
         << "# Slideshow interval in minutes (5, 10, 15, 30, 60)\n"
         << "slideshow_interval = 15\n\n"
+        << "# Wallpaper switch transition animation\n"
+        << "transition = random\n\n"
+        << "[system]\n"
+        << "locale = en_US\n\n"
         << "[appearance]\n"
         << "# Shell bar style: frame (surrounding screen frame) | island (floating top bar)\n"
         << "bar_style = frame\n\n"
@@ -394,6 +402,10 @@ void ConfigService::write_default_config(const std::string& filepath) {
         << "theme = glass\n\n"
         << "# Application launcher layout style\n"
         << "launcher_style = fullscreen_classic\n\n"
+        << "# Lock screen layout style\n"
+        << "lock_style = classic_glass\n\n"
+        << "# Wallpaper picker layout style\n"
+        << "wallpaper_style = classic_drawer\n\n"
         << "# Enable live audio FFT spectrum visualizer\n"
         << "audio_visualizer = true\n\n"
         << "# Corner border radius for cards and frames\n"
@@ -472,15 +484,20 @@ void ConfigService::parse_config_file(const std::string& filepath) {
         std::string val = trim(s.substr(eq_pos + 1));
         std::transform(key.begin(), key.end(), key.begin(), ::tolower);
 
-        if (current_section == "wallpaper") {
+        if (current_section == "system") {
+            if (key == "locale" || key == "language") config_.system.locale = val.empty() ? "en_US" : val;
+        } else if (current_section == "wallpaper") {
             if (key == "path") config_.wallpaper.path = val;
             else if (key == "mode") config_.wallpaper.mode = val;
             else if (key == "slideshow") config_.wallpaper.slideshow = parse_bool(val, false);
             else if (key == "slideshow_interval") config_.wallpaper.slideshow_interval_min = parse_int(val, 15);
+            else if (key == "transition") config_.wallpaper.transition = val.empty() ? "random" : val;
         } else if (current_section == "appearance") {
             if (key == "bar_style") config_.appearance.bar_style = val;
             else if (key == "theme") config_.appearance.theme = val;
             else if (key == "launcher_style") config_.appearance.launcher_style = val;
+            else if (key == "lock_style") config_.appearance.lock_style = val;
+            else if (key == "wallpaper_style") config_.appearance.wallpaper_style = val;
             else if (key == "audio_visualizer") config_.appearance.audio_visualizer = parse_bool(val, true);
             else if (key == "border_radius") config_.appearance.border_radius = parse_float(val, 18.0f);
             else if (key == "accent_color") config_.appearance.accent_color = val;
@@ -578,11 +595,16 @@ void ConfigService::serialize_config_file(const std::string& filepath) {
         << "path = " << config_.wallpaper.path << "\n"
         << "mode = " << config_.wallpaper.mode << "\n"
         << "slideshow = " << (config_.wallpaper.slideshow ? "true" : "false") << "\n"
-        << "slideshow_interval = " << config_.wallpaper.slideshow_interval_min << "\n\n"
+        << "slideshow_interval = " << config_.wallpaper.slideshow_interval_min << "\n"
+        << "transition = " << config_.wallpaper.transition << "\n\n"
+        << "[system]\n"
+        << "locale = " << config_.system.locale << "\n\n"
         << "[appearance]\n"
         << "bar_style = " << config_.appearance.bar_style << "\n"
         << "theme = " << config_.appearance.theme << "\n"
         << "launcher_style = " << config_.appearance.launcher_style << "\n"
+        << "lock_style = " << config_.appearance.lock_style << "\n"
+        << "wallpaper_style = " << config_.appearance.wallpaper_style << "\n"
         << "audio_visualizer = " << (config_.appearance.audio_visualizer ? "true" : "false") << "\n"
         << "border_radius = " << config_.appearance.border_radius << "\n"
         << "accent_color = " << config_.appearance.accent_color << "\n"
@@ -711,6 +733,26 @@ void ConfigService::set_wallpaper_slideshow_interval(int minutes) {
     if (!ipc_send_set("wallpaper.slideshow_interval", std::to_string(minutes))) save();
 }
 
+void ConfigService::set_wallpaper_transition(const std::string& transition) {
+    std::string norm = transition.empty() ? "random" : transition;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (config_.wallpaper.transition == norm) return;
+        config_.wallpaper.transition = norm;
+    }
+    if (!ipc_send_set("wallpaper.transition", norm)) save();
+}
+
+void ConfigService::set_system_locale(const std::string& locale) {
+    std::string norm = locale.empty() ? "en_US" : locale;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (config_.system.locale == norm) return;
+        config_.system.locale = norm;
+    }
+    if (!ipc_send_set("system.locale", norm)) save();
+}
+
 void ConfigService::set_bar_style(const std::string& style) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -736,6 +778,24 @@ void ConfigService::set_launcher_style(const std::string& style) {
         config_.appearance.launcher_style = style;
     }
     if (!ipc_send_set("appearance.launcher_style", style)) save();
+}
+
+void ConfigService::set_lock_style(const std::string& style) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (config_.appearance.lock_style == style) return;
+        config_.appearance.lock_style = style;
+    }
+    if (!ipc_send_set("appearance.lock_style", style)) save();
+}
+
+void ConfigService::set_wallpaper_style(const std::string& style) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (config_.appearance.wallpaper_style == style) return;
+        config_.appearance.wallpaper_style = style;
+    }
+    if (!ipc_send_set("appearance.wallpaper_style", style)) save();
 }
 
 void ConfigService::set_audio_visualizer(bool enabled) {

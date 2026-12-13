@@ -1,4 +1,5 @@
 #include "settings/views/capture_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/services/config_service.hpp"
 #include "settings/services/output_manager_service.hpp"
@@ -64,7 +65,8 @@ std::string CaptureView::format_display_path(const std::string& raw, const std::
 
 void CaptureView::launch_folder_picker(bool for_video, const std::string& initial_dir) {
     if (picking_folder_.exchange(true)) return;
-    std::thread([this, for_video, initial_dir]() {
+    std::string title = i18n::tr(for_video ? "capture.sel_rec_folder" : "capture.sel_ss_folder");
+    std::thread([this, for_video, initial_dir, title = std::move(title)]() {
         std::string start_dir = initial_dir;
         if (start_dir.empty()) {
             if (const char* home = std::getenv("HOME")) {
@@ -77,7 +79,7 @@ void CaptureView::launch_folder_picker(bool for_video, const std::string& initia
         }
 
         std::string cmd = "zenity --file-selection --directory --title=";
-        cmd += shell_escape_single(for_video ? "Select Recordings Folder" : "Select Screenshots Folder");
+        cmd += shell_escape_single(title);
         if (!start_dir.empty()) {
             cmd += " --filename=" + shell_escape_single(start_dir + "/");
         }
@@ -142,6 +144,7 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     const int display_hz = detect_display_hz();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -152,6 +155,56 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     nisaba::Paint sub_p(pal.faint);
     const float ix = cx + 16.0f * u;
 
+    auto draw_seg_header = [&](float ry, const std::string& title, const std::string& hint) {
+        const float tfsz = 13.0f * u;
+        const float hfsz = 11.5f * u;
+        if (rtl) {
+            float tw = i18n::utf8_text_width(title, tfsz);
+            canvas.draw_text(cx + avail_w - 16.0f * u - tw, ry + 21.0f * u, title, title_p, tfsz, "sans");
+            canvas.draw_text(ix, ry + 21.0f * u, hint, sub_p, hfsz, "sans");
+        } else {
+            canvas.draw_text(ix, ry + 21.0f * u, title, title_p, tfsz, "sans");
+            float hw = i18n::utf8_text_width(hint, hfsz);
+            canvas.draw_text(cx + avail_w - 16.0f * u - hw, ry + 21.0f * u, hint, sub_p, hfsz, "sans");
+        }
+    };
+
+    auto draw_folder_row = [&](float ry, float row_dir_h, const std::string& title, const std::string& disp,
+                               bool has_custom, nisaba::Rect& out_choose, nisaba::Rect& out_reset) {
+        const std::string choose_lbl = i18n::tr("common.choose");
+        const std::string reset_lbl = i18n::tr("common.reset");
+        if (rtl) {
+            float tw = i18n::utf8_text_width(title, 13.0f * u);
+            float dw = i18n::utf8_text_width(disp, 11.5f * u);
+            canvas.draw_text(cx + avail_w - 16.0f * u - tw, ry + 22.0f * u, title, title_p, 13.0f * u, "sans");
+            canvas.draw_text(cx + avail_w - 16.0f * u - dw, ry + 40.0f * u, disp, sub_p, 11.5f * u, "sans");
+        } else {
+            canvas.draw_text(ix, ry + 22.0f * u, title, title_p, 13.0f * u, "sans");
+            canvas.draw_text(ix, ry + 40.0f * u, disp, sub_p, 11.5f * u, "sans");
+        }
+
+        const float btn_h = 28.0f * u;
+        const float btn_y = ry + (row_dir_h - btn_h) * 0.5f;
+        const float choose_w = std::max(88.0f * u, i18n::utf8_text_width(choose_lbl, 12.2f * u) + 20.0f * u);
+        if (rtl) {
+            out_choose = *nisaba::Rect::from_xywh(cx + 16.0f * u, btn_y, choose_w, btn_h);
+        } else {
+            out_choose = *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - choose_w, btn_y, choose_w, btn_h);
+        }
+        vaxp::draw_button(canvas, out_choose, choose_lbl,
+                           rect_hit(out_choose, mouse_x_, mouse_y_), false, pal, u);
+
+        if (has_custom) {
+            const float reset_w = std::max(60.0f * u, i18n::utf8_text_width(reset_lbl, 12.2f * u) + 18.0f * u);
+            const float rx = rtl
+                ? (out_choose.right() + 8.0f * u)
+                : (out_choose.left() - 8.0f * u - reset_w);
+            out_reset = *nisaba::Rect::from_xywh(rx, btn_y, reset_w, btn_h);
+            vaxp::draw_button(canvas, out_reset, reset_lbl,
+                               rect_hit(out_reset, mouse_x_, mouse_y_), false, pal, u);
+        }
+    };
+
     // -------------------------------------------------------------
     // 1. VAXP Hero Card
     // -------------------------------------------------------------
@@ -160,28 +213,37 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, hero_h), pal, u);
 
         const float badge_sz = 36.0f * u;
-        const float bx = cx + 16.0f * u;
+        const float bx = rtl ? (cx + avail_w - 16.0f * u - badge_sz) : (cx + 16.0f * u);
         const float by = cy + (hero_h - badge_sz) * 0.5f;
         vaxp::draw_icon_badge(canvas, bx, by, badge_sz,
                                nisaba::Color::from_rgba8(0xF1, 0x68, 0x84, 255), u);
         VectorIcons::draw_camera(canvas, bx + badge_sz * 0.5f, by + badge_sz * 0.5f,
                                  10.5f * u, nisaba::Color::WHITE);
 
-        canvas.draw_text(bx + badge_sz + 14.0f * u, cy + 28.0f * u,
-                         "Screen Capture & Recording", title_p, 13.5f * u, "sans");
+        const std::string hero_title = i18n::tr("capture.hero_title");
+        const std::string hz_str = std::to_string(display_hz);
+        const std::string sub = (cap.video_fps == 0)
+            ? i18n::tr_fmt("capture.hero_sub_auto", {hz_str})
+            : i18n::tr_fmt("capture.hero_sub_cap", {hz_str, std::to_string(cap.video_fps)});
 
-        std::string sub = "Hardware GPU Encoding  •  Display: " + std::to_string(display_hz) + " Hz  •  ";
-        sub += (cap.video_fps == 0)
-                   ? ("Auto (" + std::to_string(display_hz) + " fps)")
-                   : (std::to_string(cap.video_fps) + " fps cap");
-        canvas.draw_text(bx + badge_sz + 14.0f * u, cy + 46.0f * u, sub, sub_p, 11.5f * u, "sans");
+        if (rtl) {
+            float tx_anchor = bx - 14.0f * u;
+            canvas.draw_text(tx_anchor - i18n::utf8_text_width(hero_title, 13.5f * u), cy + 28.0f * u,
+                             hero_title, title_p, 13.5f * u, "sans");
+            canvas.draw_text(tx_anchor - i18n::utf8_text_width(sub, 11.5f * u), cy + 46.0f * u,
+                             sub, sub_p, 11.5f * u, "sans");
+        } else {
+            canvas.draw_text(bx + badge_sz + 14.0f * u, cy + 28.0f * u,
+                             hero_title, title_p, 13.5f * u, "sans");
+            canvas.draw_text(bx + badge_sz + 14.0f * u, cy + 46.0f * u, sub, sub_p, 11.5f * u, "sans");
+        }
         cy += hero_h + 24.0f * u;
     }
 
     // -------------------------------------------------------------
     // 2. Screen Recording (Video) Settings
     // -------------------------------------------------------------
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Screen Recording", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("capture.sec_recording"), pal, u, avail_w);
     {
         const float row_seg_h = 68.0f * u;
         const float row_tog_h = 44.0f * u;
@@ -193,16 +255,14 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         // 2a. Frame Rate
         {
-            canvas.draw_text(ix, ry + 21.0f * u, "Frame Rate", title_p, 13.0f * u, "sans");
             std::string fps_hint = (cap.video_fps == 0)
-                                       ? ("Auto • Matches " + std::to_string(display_hz) + " Hz")
-                                       : ("Capped at " + std::to_string(cap.video_fps) + " fps");
-            float hw = static_cast<float>(fps_hint.size()) * 5.8f * u;
-            canvas.draw_text(cx + avail_w - 16.0f * u - hw, ry + 21.0f * u, fps_hint, sub_p, 11.5f * u, "sans");
+                                       ? i18n::tr_fmt("capture.fps_auto_desc", {std::to_string(display_hz)})
+                                       : i18n::tr_fmt("capture.fps_cap_desc", {std::to_string(cap.video_fps)});
+            draw_seg_header(ry, i18n::tr("capture.frame_rate"), fps_hint);
 
             struct FpsOpt { int val; std::string label; };
             std::vector<FpsOpt> opts = {
-                {0,   "Auto (" + std::to_string(display_hz) + ")"},
+                {0,   i18n::tr_fmt("capture.fps_auto_btn", {std::to_string(display_hz)})},
                 {24,  "24"},
                 {30,  "30"},
                 {48,  "48"},
@@ -241,19 +301,17 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         // 2b. Video Quality
         {
-            canvas.draw_text(ix, ry + 21.0f * u, "Video Quality", title_p, 13.0f * u, "sans");
-            const char* q_desc = "High fidelity (CQP 19)";
-            if (cap.video_quality == "ultra") q_desc = "Near-lossless (CQP 16)";
-            else if (cap.video_quality == "medium") q_desc = "Balanced size (CQP 24)";
-            else if (cap.video_quality == "low") q_desc = "Compact file (CQP 29)";
-            float qw = static_cast<float>(std::string_view(q_desc).size()) * 5.8f * u;
-            canvas.draw_text(cx + avail_w - 16.0f * u - qw, ry + 21.0f * u, q_desc, sub_p, 11.5f * u, "sans");
+            const char* q_key = "capture.vq_high";
+            if (cap.video_quality == "ultra") q_key = "capture.vq_ultra";
+            else if (cap.video_quality == "medium") q_key = "capture.vq_med";
+            else if (cap.video_quality == "low") q_key = "capture.vq_low";
+            draw_seg_header(ry, i18n::tr("capture.video_quality"), i18n::tr(q_key));
 
             const std::pair<std::string, std::string> q_opts[] = {
-                {"low",    "Low"},
-                {"medium", "Medium"},
-                {"high",   "High"},
-                {"ultra",  "Ultra"},
+                {"low",    i18n::tr("capture.q_low")},
+                {"medium", i18n::tr("capture.q_med")},
+                {"high",   i18n::tr("capture.q_high")},
+                {"ultra",  i18n::tr("capture.q_ultra")},
             };
             const float tray_x = ix;
             const float tray_y = ry + 30.0f * u;
@@ -278,16 +336,14 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         // 2c. Hardware Codec Preference
         {
-            canvas.draw_text(ix, ry + 21.0f * u, "Hardware Codec", title_p, 13.0f * u, "sans");
-            const char* c_desc = "Auto-benchmarks best GPU";
-            if (cap.video_codec == "hevc") c_desc = "H.265 / HEVC (Hardware)";
-            else if (cap.video_codec == "h264") c_desc = "H.264 / AVC (Hardware)";
-            else if (cap.video_codec == "av1") c_desc = "AV1 (if supported by GPU)";
-            float cw = static_cast<float>(std::string_view(c_desc).size()) * 5.8f * u;
-            canvas.draw_text(cx + avail_w - 16.0f * u - cw, ry + 21.0f * u, c_desc, sub_p, 11.5f * u, "sans");
+            const char* c_key = "capture.codec_auto_desc";
+            if (cap.video_codec == "hevc") c_key = "capture.codec_hevc_desc";
+            else if (cap.video_codec == "h264") c_key = "capture.codec_h264_desc";
+            else if (cap.video_codec == "av1") c_key = "capture.codec_av1_desc";
+            draw_seg_header(ry, i18n::tr("capture.hw_codec"), i18n::tr(c_key));
 
             const std::pair<std::string, std::string> c_opts[] = {
-                {"auto", "Auto"},
+                {"auto", i18n::tr("common.auto")},
                 {"hevc", "HEVC"},
                 {"h264", "H.264"},
                 {"av1",  "AV1"},
@@ -315,30 +371,13 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         // 2d. Show Cursor in Video
         rect_video_cursor_tog_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, ry, row_tog_h, "Show Mouse Cursor", cap.video_cursor, pal, u, true);
+            canvas, cx, avail_w, ry, row_tog_h, i18n::tr("capture.show_cursor"), cap.video_cursor, pal, u, true);
         ry += row_tog_h;
 
         // 2e. Video Save Folder
-        {
-            canvas.draw_text(ix, ry + 22.0f * u, "Save Recordings To", title_p, 13.0f * u, "sans");
-            std::string disp = format_display_path(cap.video_dir, "Videos/Recordings");
-            canvas.draw_text(ix, ry + 40.0f * u, disp, sub_p, 11.5f * u, "sans");
-
-            const float btn_h = 28.0f * u;
-            const float btn_y = ry + (row_dir_h - btn_h) * 0.5f;
-            const float choose_w = 88.0f * u;
-            rect_video_dir_choose_ = *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - choose_w, btn_y, choose_w, btn_h);
-            vaxp::draw_button(canvas, rect_video_dir_choose_, "Choose...",
-                               rect_hit(rect_video_dir_choose_, mouse_x_, mouse_y_), false, pal, u);
-
-            if (!cap.video_dir.empty()) {
-                const float reset_w = 60.0f * u;
-                rect_video_dir_reset_ = *nisaba::Rect::from_xywh(
-                    rect_video_dir_choose_.left() - 8.0f * u - reset_w, btn_y, reset_w, btn_h);
-                vaxp::draw_button(canvas, rect_video_dir_reset_, "Reset",
-                                   rect_hit(rect_video_dir_reset_, mouse_x_, mouse_y_), false, pal, u);
-            }
-        }
+        draw_folder_row(ry, row_dir_h, i18n::tr("capture.save_rec_to"),
+                        format_display_path(cap.video_dir, "Videos/Recordings"),
+                        !cap.video_dir.empty(), rect_video_dir_choose_, rect_video_dir_reset_);
 
         cy += box_h + 24.0f * u;
     }
@@ -346,7 +385,7 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     // -------------------------------------------------------------
     // 3. Screenshots (Image) Settings
     // -------------------------------------------------------------
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Screenshots", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("capture.sec_screenshots"), pal, u, avail_w);
     {
         const float row_seg_h = 68.0f * u;
         const float row_sl_h = 48.0f * u;
@@ -359,12 +398,10 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         // 3a. Image Format (PNG / JPG / WebP)
         {
-            canvas.draw_text(ix, ry + 21.0f * u, "Image Format", title_p, 13.0f * u, "sans");
-            const char* f_desc = "Lossless PNG";
-            if (cap.screenshot_format == "jpg") f_desc = "Compact JPEG";
-            else if (cap.screenshot_format == "webp") f_desc = (cap.screenshot_quality >= 100) ? "Lossless WebP" : "Modern WebP";
-            float fw = static_cast<float>(std::string_view(f_desc).size()) * 5.8f * u;
-            canvas.draw_text(cx + avail_w - 16.0f * u - fw, ry + 21.0f * u, f_desc, sub_p, 11.5f * u, "sans");
+            const char* f_key = "capture.fmt_png_desc";
+            if (cap.screenshot_format == "jpg") f_key = "capture.fmt_jpg_desc";
+            else if (cap.screenshot_format == "webp") f_key = (cap.screenshot_quality >= 100) ? "capture.fmt_webp_lossless" : "capture.fmt_webp_modern";
+            draw_seg_header(ry, i18n::tr("capture.img_format"), i18n::tr(f_key));
 
             const std::pair<std::string, std::string> f_opts[] = {
                 {"png",  "PNG"},
@@ -396,52 +433,32 @@ void CaptureView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         {
             float prog = static_cast<float>(std::clamp(cap.screenshot_quality, 50, 100) - 50) / 50.0f;
             std::string val_str = (cap.screenshot_format == "png")
-                                      ? "Lossless"
+                                      ? i18n::tr("capture.lossless")
                                       : (std::to_string(cap.screenshot_quality) + "%");
             rect_img_quality_slider_ = vaxp::draw_inline_slider_row(
-                canvas, cx, avail_w, ry, row_sl_h, "Image Quality", val_str, prog, pal, u, true, 0.38f);
+                canvas, cx, avail_w, ry, row_sl_h, i18n::tr("capture.img_quality"), val_str, prog, pal, u, true, 0.38f);
             ry += row_sl_h;
         }
 
         // 3c. Show Cursor in Screenshots
         rect_img_cursor_tog_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, ry, row_tog_h, "Show Mouse Cursor", cap.screenshot_cursor, pal, u, true);
+            canvas, cx, avail_w, ry, row_tog_h, i18n::tr("capture.show_cursor"), cap.screenshot_cursor, pal, u, true);
         ry += row_tog_h;
 
         // 3d. Auto-Copy to Clipboard
         rect_img_autocopy_tog_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, ry, row_tog_h, "Copy to Clipboard Automatically", cap.screenshot_auto_copy, pal, u, true);
+            canvas, cx, avail_w, ry, row_tog_h, i18n::tr("capture.copy_clip_auto"), cap.screenshot_auto_copy, pal, u, true);
         ry += row_tog_h;
 
         // 3e. Screenshots Save Folder
-        {
-            canvas.draw_text(ix, ry + 22.0f * u, "Save Screenshots To", title_p, 13.0f * u, "sans");
-            std::string disp = format_display_path(cap.screenshot_dir, "Pictures/Screenshots");
-            canvas.draw_text(ix, ry + 40.0f * u, disp, sub_p, 11.5f * u, "sans");
-
-            const float btn_h = 28.0f * u;
-            const float btn_y = ry + (row_dir_h - btn_h) * 0.5f;
-            const float choose_w = 88.0f * u;
-            rect_img_dir_choose_ = *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - choose_w, btn_y, choose_w, btn_h);
-            vaxp::draw_button(canvas, rect_img_dir_choose_, "Choose...",
-                               rect_hit(rect_img_dir_choose_, mouse_x_, mouse_y_), false, pal, u);
-
-            if (!cap.screenshot_dir.empty()) {
-                const float reset_w = 60.0f * u;
-                rect_img_dir_reset_ = *nisaba::Rect::from_xywh(
-                    rect_img_dir_choose_.left() - 8.0f * u - reset_w, btn_y, reset_w, btn_h);
-                vaxp::draw_button(canvas, rect_img_dir_reset_, "Reset",
-                                   rect_hit(rect_img_dir_reset_, mouse_x_, mouse_y_), false, pal, u);
-            }
-        }
+        draw_folder_row(ry, row_dir_h, i18n::tr("capture.save_ss_to"),
+                        format_display_path(cap.screenshot_dir, "Pictures/Screenshots"),
+                        !cap.screenshot_dir.empty(), rect_img_dir_choose_, rect_img_dir_reset_);
 
         cy += box_h + 12.0f * u;
     }
 
-    cy += vaxp::draw_footnote(
-        canvas, cx, cy,
-        "Changes sync live with Obsidian Shell. Shortcuts: Super+Shift+S (Interactive) · Super+Alt+S (Full).",
-        pal, u);
+    cy += vaxp::draw_footnote(canvas, cx, cy, i18n::tr("capture.footnote"), pal, u, avail_w);
 
     const float total_h = (cy - start_y) + 28.0f * u;
     max_scroll_y_ = std::max(0.0f, total_h - content_rect.height());

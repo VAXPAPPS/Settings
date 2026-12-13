@@ -16,7 +16,6 @@ backend_os_lib = cpp.find_library('nisaba_backend_os', required : true)
 
 # 2. System, Windowing, Audio, and GPU Dependencies
 gl_dep = dependency('gl', required : false)
-glew_dep = dependency('glew', required : false)
 threads_dep = dependency('threads', required : true)
 dbus_dep = dependency('dbus-1', required : true)
 wayland_client_dep = dependency('wayland-client', required : true)
@@ -88,11 +87,6 @@ if gl_dep.found()
   settings_deps += gl_dep
 endif
 
-if glew_dep.found()
-  settings_deps += glew_dep
-  settings_cpp_args += '-DNISABA_GLEW=1'
-endif
-
 if dl_dep.found()
   settings_deps += dl_dep
 endif
@@ -113,9 +107,12 @@ install_data('settings.desktop',
   install_dir : get_option('datadir') / 'applications',
 )
 
-install_data('icon/application-default-icon.svg',
-  rename : 'settings.svg',
+install_data('icon/vaxp-settings.svg',
   install_dir : get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
+)
+
+install_subdir('locales',
+  install_dir : get_option('datadir') / 'vaxp_settings',
 )
 
 summary({
@@ -126,5 +123,4 @@ summary({
   'Wayland Client' : wayland_client_dep.found(),
   'PulseAudio'     : pulse_dep.found(),
   'OpenGL'         : gl_dep.found(),
-  'GLEW'           : glew_dep.found(),
 }, section : 'Obsidian Settings Dependencies', bool_yn : true)

@@ -4,6 +4,7 @@
 #include "nisaba/gpu/gpu_device.hpp"
 #include "nisaba/gpu/gpu_surface.hpp"
 #include "nisaba/gpu/gpu_canvas.hpp"
+#include "nisaba/gpu/context.hpp"
 #include "nisaba/color/color.hpp"
 #include "nisaba/animation/ticker.hpp"
 
@@ -12,13 +13,10 @@
 #   include "nisaba/backend_os/window.hpp"
 #endif
 
-#ifdef NISABA_GLEW
-#   include <GL/glew.h>
-#else
-#   include <GL/gl.h>
-#endif
+#include "nisaba/gpu/gl_loader.hpp"
 
 #include "settings/settings_app.hpp"
+#include "settings/i18n.hpp"
 #include "settings/embedded_font.hpp"
 #include "settings/services/asgard_config_service.hpp"
 #include "settings/services/config_service.hpp"
@@ -27,6 +25,7 @@
 #include <cctype>
 #include <chrono>
 #include <iostream>
+#include <set>
 #include <memory>
 #include <optional>
 #include <string>
@@ -117,35 +116,69 @@ int main(int argc, char** argv) {
     auto window = std::move(win_res.value());
     window->makeCurrent();
 
-#ifdef NISABA_GLEW
-    glewExperimental = GL_TRUE;
-    glewInit();
-    while (glGetError() != GL_NO_ERROR) {}
-#endif
-
     auto device = GpuDevice::create();
     if (!device) {
         std::cerr << "[-] Failed to create GPU device\n";
         return 1;
     }
 
-    const char* font_candidates[] = {
-        "/usr/share/obsidian_shell/fonts/Inter-Regular.ttf",
-        "/usr/local/share/obsidian_shell/fonts/Inter-Regular.ttf",
-        "fonts/Inter-Regular.ttf",
-        "../fonts/Inter-Regular.ttf",
-        "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
-        "/usr/share/fonts/TTF/Inter-Regular.ttf"
-    };
-
+    // Automatic System Font & Fallback Discovery via Nisaba FontSystem
     auto register_font = [&](GpuCanvas& c) {
-        for (const char* fpath : font_candidates) {
-            if (c.create_font("sans", fpath) >= 0) return true;
+        auto* fs = c.font_system();
+        auto* ctx = c.context();
+        int base_handle = -1;
+        uint32_t primary_id = 0;
+        std::set<std::string> registered_paths;
+
+        if (fs) {
+            fs->scan_system_fonts(true);
+            auto [pid, ttf] = fs->match_font(nisaba::text::Family::sans_serif());
+            primary_id = pid;
+            if (ttf) {
+                if (auto info = fs->get_face_info(primary_id); info && !info->file_path.empty()) {
+                    base_handle = c.create_font("sans", info->file_path.c_str());
+                    registered_paths.insert(info->file_path);
+                }
+            }
         }
-        if (c.create_font_mem("sans", settings::EmbeddedFont::inter_regular_data(), settings::EmbeddedFont::inter_regular_size()) >= 0) {
-            return true;
+        if (base_handle < 0) {
+            base_handle = c.create_font_mem("sans", settings::EmbeddedFont::inter_regular_data(),
+                                            settings::EmbeddedFont::inter_regular_size());
         }
-        return false;
+        if (base_handle >= 0 && fs && ctx) {
+            static constexpr char32_t kScriptSamples[] = {
+                U'\u0627', // Arabic / Persian / Urdu / Sorani
+                U'\u0410', // Cyrillic
+                U'\u3042', // Japanese Hiragana
+                U'\uD55C', // Korean Hangul
+                U'\u4E2D', // CJK Han
+                U'\u1EC7', // Vietnamese
+                U'\u0905', // Devanagari (Hindi)
+                U'\u0E01', // Thai
+                U'\u0985', // Bengali
+                U'\u0391', // Greek
+            };
+            int fb_idx = 0;
+            for (char32_t cp : kScriptSamples) {
+                auto [fid, glyph] = fs->find_glyph_or_fallback(primary_id, cp);
+                if (glyph == 0) continue;
+                if (auto info = fs->get_face_info(fid); info && !info->file_path.empty()) {
+                    if (registered_paths.insert(info->file_path).second) {
+                        std::string gen_name;
+                        const char* alias = nullptr;
+                        if (cp == U'\u0627') {
+                            alias = "arabic";
+                        } else {
+                            gen_name = "fb_" + std::to_string(fb_idx++);
+                            alias = gen_name.c_str();
+                        }
+                        int h = c.create_font(alias, info->file_path.c_str());
+                        if (h >= 0) ctx->addFallbackFontId(base_handle, h);
+                    }
+                }
+            }
+        }
+        return base_handle >= 0;
     };
 
     auto sz = window->getDrawableSize();
@@ -161,6 +194,7 @@ int main(int argc, char** argv) {
     settings::services::ConfigService::instance().init();
     settings::services::AsgardConfigService::instance().init();
     settings::services::PowerService::instance().init();
+    settings::i18n::initialize();
     settings::SettingsApp app(static_cast<float>(win_w), static_cast<float>(win_h));
     if (initial_section) {
         app.open_section(*initial_section);
@@ -280,6 +314,7 @@ int main(int argc, char** argv) {
 
     settings::services::AsgardConfigService::instance().shutdown();
     settings::services::PowerService::instance().shutdown();
+    settings::i18n::shutdown();
     std::cout << "[*] Obsidian Settings exited cleanly.\n";
     return 0;
 }

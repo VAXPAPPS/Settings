@@ -1,4 +1,5 @@
 #include "settings/views/display_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/services/asgard_config_service.hpp"
 #include "nisaba/canvas/paint.hpp"
@@ -35,7 +36,7 @@ std::string format_rotation(services::DisplayTransform tr) {
         case services::DisplayTransform::Rotate90:  return "90°";
         case services::DisplayTransform::Rotate180: return "180°";
         case services::DisplayTransform::Rotate270: return "270°";
-        default:                                    return "Normal";
+        default:                                    return i18n::tr("common.normal");
     }
 }
 
@@ -254,6 +255,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     }
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -262,9 +264,20 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
     nisaba::Paint title_p(pal.ink);
 
+    auto draw_row_label = [&](float ry, float h, const std::string& text) {
+        const float fsz = 13.0f * u;
+        const float ty = ry + h * 0.5f + 4.5f * u;
+        if (rtl) {
+            float tw = i18n::utf8_text_width(text, fsz);
+            canvas.draw_text(cx + avail_w - 16.0f * u - tw, ty, text, title_p, fsz, "sans");
+        } else {
+            canvas.draw_text(cx + 16.0f * u, ty, text, title_p, fsz, "sans");
+        }
+    };
+
     // ── 1. Screen Name (single monitor) OR SegmentedControl Tabs (multi-monitor)
     // Matches VAXP UI spec 1:1
-    std::string active_screen_label = selected_head_name_.empty() ? "Screen" : selected_head_name_;
+    std::string active_screen_label = selected_head_name_.empty() ? i18n::tr("display.screen") : selected_head_name_;
     for (const auto& h : heads_cache_) {
         if (h.name == selected_head_name_) {
             if (!h.description.empty()) active_screen_label = h.description;
@@ -280,7 +293,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         std::vector<std::string> hlabels;
         int sel_h = 0;
         for (size_t i = 0; i < heads_cache_.size(); ++i) {
-            hlabels.push_back(heads_cache_[i].name.empty() ? "Screen" : heads_cache_[i].name);
+            hlabels.push_back(heads_cache_[i].name.empty() ? i18n::tr("display.screen") : heads_cache_[i].name);
             if (heads_cache_[i].name == selected_head_name_) sel_h = static_cast<int>(i);
         }
         const float tab_mx = (open_dropdown_ == DropdownId::None) ? mouse_x_ : -1000.0f;
@@ -292,7 +305,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         }
         cy += tab_h + 12.0f * u;
     } else {
-        cy += vaxp::draw_section_header(canvas, cx, cy, active_screen_label, pal, u);
+        cy += vaxp::draw_section_header(canvas, cx, cy, active_screen_label, pal, u, avail_w);
     }
 
     // ── 2. Unified Display Modes Card (VAXP Card::Style::List: Brightness + 4 RowComboBoxes)
@@ -302,12 +315,14 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         const float card_h = sl_row_h + row_h * 4.0f;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
-        // Row 1: Brightness (`HalfRow` — slider spans right half of the card)
-        canvas.draw_text(cx + 16.0f * u, cy + sl_row_h * 0.5f + 4.5f * u, "Brightness", title_p, 13.0f * u, "sans");
+        // Row 1: Brightness (`HalfRow` — slider spans right half in LTR, left half in RTL)
+        draw_row_label(cy, sl_row_h, i18n::tr("display.brightness"));
         {
             float half_w = std::max(160.0f * u, (avail_w - 32.0f * u) * 0.50f);
             float sl_w = std::max(110.0f * u, half_w - 44.0f * u);
-            float sl_x = cx + avail_w - 16.0f * u - 22.0f * u - sl_w;
+            float sl_x = rtl
+                ? (cx + 16.0f * u + 22.0f * u)
+                : (cx + avail_w - 16.0f * u - 22.0f * u - sl_w);
             float sl_h = 22.0f * u;
             float sl_y = cy + (sl_row_h - sl_h) * 0.5f;
             vaxp::draw_sun(canvas, sl_x - 16.0f * u, cy + sl_row_h * 0.5f, 4.8f * u, pal.faint, u);
@@ -324,28 +339,28 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         float ry = cy + sl_row_h;
         rect_dd_res_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, ry, row_h,
-            "Resolution", format_resolution(selected_width_, selected_height_),
+            i18n::tr("display.resolution"), format_resolution(selected_width_, selected_height_),
             open_dropdown_ == DropdownId::Resolution, eff_mx, eff_my, pal, u, true);
 
         // Row 3: Refresh rate (VAXP RowComboBox)
         ry += row_h;
         rect_dd_hz_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, ry, row_h,
-            "Refresh rate", format_refresh_hz(selected_refresh_mHz_),
+            i18n::tr("display.refresh_rate"), format_refresh_hz(selected_refresh_mHz_),
             open_dropdown_ == DropdownId::RefreshRate, eff_mx, eff_my, pal, u, true);
 
         // Row 4: Scale (VAXP RowComboBox)
         ry += row_h;
         rect_dd_scale_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, ry, row_h,
-            "Scale", format_scale(selected_scale_),
+            i18n::tr("display.scale"), format_scale(selected_scale_),
             open_dropdown_ == DropdownId::Scale, eff_mx, eff_my, pal, u, true);
 
         // Row 5: Rotation (VAXP RowComboBox)
         ry += row_h;
         rect_dd_rot_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, ry, row_h,
-            "Rotation", format_rotation(selected_transform_),
+            i18n::tr("display.rotation"), format_rotation(selected_transform_),
             open_dropdown_ == DropdownId::Rotation, eff_mx, eff_my, pal, u, false);
 
         cy += card_h + 24.0f * u;
@@ -354,7 +369,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     // ── 3. Backlight & Hardware Keys (Asgard-specific features adapted to VAXP RowComboBox + Switch)
     rects_bright_backend_.clear();
     {
-        cy += vaxp::draw_section_header(canvas, cx, cy, "Backlight & Hardware Keys", pal, u);
+        cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("display.sec_backlight"), pal, u, avail_w);
         const float row_h = 44.0f * u;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h * 5.0f), pal, u);
 
@@ -363,31 +378,32 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         rect_bright_keys_tog_ = vaxp::draw_inline_toggle_row(
             canvas, cx, avail_w, cy, row_h,
-            "Compositor Brightness Keys", brightness_keys_enabled_, pal, u, true);
+            i18n::tr("display.comp_bright_keys"), brightness_keys_enabled_, pal, u, true);
 
         rect_dd_bright_step_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, cy + row_h, row_h,
-            "Brightness Key Step", format_percent_int(bright_step_percent_),
+            i18n::tr("display.bright_key_step"), format_percent_int(bright_step_percent_),
             open_dropdown_ == DropdownId::BrightStep, eff_mx, eff_my, pal, u, true);
 
         rect_dd_min_bright_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, cy + row_h * 2.0f, row_h,
-            "Minimum Brightness Floor", format_percent_int(min_brightness_),
+            i18n::tr("display.min_bright_floor"), format_percent_int(min_brightness_),
             open_dropdown_ == DropdownId::MinBright, eff_mx, eff_my, pal, u, true);
 
         rect_gamma_tog_ = vaxp::draw_inline_toggle_row(
             canvas, cx, avail_w, cy + row_h * 3.0f, row_h,
-            "Software Gamma Fallback", gamma_fallback_, pal, u, true);
+            i18n::tr("display.sw_gamma_fallback"), gamma_fallback_, pal, u, true);
 
         float by_row = cy + row_h * 4.0f;
-        canvas.draw_text(cx + 16.0f * u, by_row + row_h * 0.5f + 4.5f * u, "Backlight Backend", title_p, 13.0f * u, "sans");
+        draw_row_label(by_row, row_h, i18n::tr("display.backlight_backend"));
         const char* bb_ids[4] = {"auto", "sysfs", "logind", "gamma"};
         int bbsel = 0;
         for (int i = 0; i < 4; ++i) if (brightness_backend_ == bb_ids[i]) bbsel = i;
         float bbw = 264.0f * u, bbh = 30.0f * u;
+        float bbx = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - bbw);
         auto bbrs = vaxp::draw_segmented_control(
-            canvas, *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - bbw, by_row + (row_h - bbh) * 0.5f, bbw, bbh),
-            {"Auto", "Sysfs", "Logind", "Gamma"}, bbsel, eff_mx, eff_my, pal, u, "seg:disp:bbackend");
+            canvas, *nisaba::Rect::from_xywh(bbx, by_row + (row_h - bbh) * 0.5f, bbw, bbh),
+            {i18n::tr("common.auto"), "Sysfs", "Logind", "Gamma"}, bbsel, eff_mx, eff_my, pal, u, "seg:disp:bbackend");
         for (int i = 0; i < 4 && i < static_cast<int>(bbrs.size()); ++i) {
             rects_bright_backend_.emplace_back(bbrs[i], bb_ids[i]);
         }
@@ -407,6 +423,8 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         nisaba::Rect anchor{};
         std::vector<std::string> items;
         int sel_idx = -1;
+        std::string rec_suffix = i18n::tr("display.recommended");
+        if (!rec_suffix.empty() && rec_suffix[0] != ' ') rec_suffix.insert(rec_suffix.begin(), ' ');
 
         switch (open_dropdown_) {
             case DropdownId::Resolution: {
@@ -415,7 +433,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
                     const auto [w, h] = available_res_[i];
                     std::string lbl = format_resolution(w, h);
                     if (w == preferred_width_ && h == preferred_height_) {
-                        lbl += " (Recommended)";
+                        lbl += rec_suffix;
                     }
                     items.push_back(std::move(lbl));
                     if (w == selected_width_ && h == selected_height_) {
@@ -430,7 +448,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
                     std::string lbl = format_refresh_hz(available_hz_[i]);
                     if (selected_width_ == preferred_width_ && selected_height_ == preferred_height_ &&
                         std::abs(available_hz_[i] - preferred_refresh_mHz_) < 50) {
-                        lbl += " (Recommended)";
+                        lbl += rec_suffix;
                     }
                     items.push_back(std::move(lbl));
                     if (std::abs(available_hz_[i] - selected_refresh_mHz_) < 50) {
@@ -444,7 +462,7 @@ void DisplayView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
                 for (size_t i = 0; i < scale_options_.size(); ++i) {
                     std::string lbl = format_scale(scale_options_[i]);
                     if (std::abs(scale_options_[i] - 1.0) < 0.01) {
-                        lbl += " (Recommended)";
+                        lbl += rec_suffix;
                     }
                     items.push_back(std::move(lbl));
                     if (std::abs(scale_options_[i] - selected_scale_) < 0.05) {

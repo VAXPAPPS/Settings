@@ -1,8 +1,10 @@
 #include "settings/settings_app.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/vector_icons.hpp"
 #include "settings/services/config_service.hpp"
 #include "nisaba/canvas/paint.hpp"
+#include "nisaba/gpu/context.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -22,11 +24,68 @@ std::string to_lower_ascii(std::string_view s) {
     return out;
 }
 
+float measure_text_width_ctx(void* user_data, std::string_view text, float font_sz) {
+    auto* ctx = static_cast<nisaba::gpu::Context*>(user_data);
+    if (!ctx || text.empty() || font_sz <= 0.0f) return 0.0f;
+    ctx->save();
+    ctx->resetTransform();
+    ctx->fontFace("sans");
+    ctx->fontSize(font_sz);
+    ctx->textAlign(nisaba::gpu::Align::Left | nisaba::gpu::Align::Baseline);
+    float bounds[4]{0.0f, 0.0f, 0.0f, 0.0f};
+    const char* begin = text.data();
+    const float w = ctx->textBounds(0.0f, 0.0f, begin, begin + text.size(), bounds);
+    ctx->restore();
+    return std::max(0.0f, w);
+}
+
+std::string tr_nav_name(SectionId id, const std::string& fallback) {
+    switch (id) {
+        case SectionId::Accounts:       return i18n::tr("nav.users");
+        case SectionId::Wifi:           return i18n::tr("nav.wifi");
+        case SectionId::Bluetooth:      return i18n::tr("nav.bluetooth");
+        case SectionId::Ethernet:       return i18n::tr("nav.ethernet");
+        case SectionId::Network:        return i18n::tr("nav.network");
+        case SectionId::Obsidian:       return i18n::tr("nav.appearance");
+        case SectionId::Windows:        return i18n::tr("nav.windows");
+        case SectionId::Effects:        return i18n::tr("nav.effects");
+        case SectionId::Capture:        return i18n::tr("nav.capture");
+        case SectionId::Display:        return i18n::tr("nav.display");
+        case SectionId::Sound:          return i18n::tr("nav.sound");
+        case SectionId::Keyboard:       return i18n::tr("nav.keyboard");
+        case SectionId::Shortcuts:      return i18n::tr("nav.shortcuts");
+        case SectionId::Mouse:          return i18n::tr("nav.mouse");
+        case SectionId::Power:          return i18n::tr("nav.power");
+        case SectionId::SystemPrefs:    return i18n::tr("nav.date_region");
+        case SectionId::DefaultApps:    return i18n::tr("nav.default_apps");
+        case SectionId::StartupApps:    return i18n::tr("nav.startup_apps");
+        case SectionId::SoftwareUpdate: return i18n::tr("nav.software_update");
+        case SectionId::System:         return i18n::tr("nav.about");
+        case SectionId::WindowRules:    return i18n::tr("nav.window_rules");
+        case SectionId::NetworkVpn:     return i18n::tr("nav.vpn");
+        case SectionId::NetworkProxy:   return i18n::tr("nav.proxy");
+        case SectionId::NetworkHotspot: return i18n::tr("nav.hotspot");
+    }
+    return fallback;
+}
+
+std::string tr_group_name(std::string_view group) {
+    if (group == "Accounts") return i18n::tr("group.accounts");
+    if (group == "Network")  return i18n::tr("group.network");
+    if (group == "Desktop")  return i18n::tr("group.desktop");
+    if (group == "Devices")  return i18n::tr("group.devices");
+    if (group == "System")   return i18n::tr("group.system");
+    return std::string(group);
+}
+
 bool tab_matches_query(const NavTab& tab, std::string_view query) {
     std::string q = to_lower_ascii(query);
     std::istringstream iss(q);
     std::string word;
-    std::string hay = to_lower_ascii(tab.name) + " " + to_lower_ascii(tab.group) + " " + to_lower_ascii(tab.keywords);
+    std::string hay = to_lower_ascii(tab.name) + " " + to_lower_ascii(tab.group) + " " +
+                      to_lower_ascii(tab.keywords) + " " +
+                      to_lower_ascii(tr_nav_name(tab.id, tab.name)) + " " +
+                      to_lower_ascii(tr_group_name(tab.group));
     while (iss >> word) {
         if (hay.find(word) == std::string::npos) {
             return false;
@@ -161,6 +220,7 @@ SettingsApp::SettingsApp(float width, float height)
 }
 
 SettingsApp::~SettingsApp() {
+    i18n::set_text_measurer(nullptr, nullptr);
     global_menu_.stop();
 }
 
@@ -346,9 +406,9 @@ int SettingsApp::tab_order_index(SectionId id) const noexcept {
 
 std::string SettingsApp::title_for(SectionId id) const {
     for (const auto& tab : nav_tabs_) {
-        if (tab.id == id) return tab.name;
+        if (tab.id == id) return tr_nav_name(tab.id, tab.name);
     }
-    return "Settings";
+    return i18n::tr("app.title");
 }
 
 void SettingsApp::start_page_transition(SectionId target, PageTransitionMode mode) {
@@ -362,6 +422,9 @@ void SettingsApp::start_page_transition(SectionId target, PageTransitionMode mod
 }
 
 void SettingsApp::update(float dt) {
+    if (i18n::poll()) {
+        update_filtered_tabs();
+    }
     for (const auto& act : global_menu_.take_pending_actions()) {
         handle_global_menu_action(act);
     }
@@ -419,11 +482,15 @@ void SettingsApp::navigate_to(SectionId id, bool push_history) {
 }
 
 void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
+    if (auto* ctx = canvas.context()) {
+        i18n::set_text_measurer(&measure_text_width_ctx, ctx);
+    }
     const auto& scale = scale_;
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     const float sb_margin = 10.0f * u;
     const float sidebar_w = 216.0f * u; // metrics::sidebarWidth = 216
-    const float sidebar_right = sb_margin + sidebar_w;
+    const float sidebar_span = sb_margin + sidebar_w;
     const float tb_h = csd_frame_.get_titlebar_height(scale); // 40px
     const bool dark = vaxp::is_dark(palette_);
     palette_.surface_opacity = window_opacity_;
@@ -461,21 +528,31 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     }
 
     nisaba::Color ph_col = palette_.faint;
-    VectorIcons::draw_search(canvas, search_x + 15.0f * u, search_y + search_h * 0.5f, 5.8f * u, ph_col);
+    const float search_icon_cx = rtl ? (search_x + search_w - 15.0f * u) : (search_x + 15.0f * u);
+    VectorIcons::draw_search(canvas, search_icon_cx, search_y + search_h * 0.5f, 5.8f * u, ph_col);
 
+    const float search_font_sz = 12.2f * u;
     if (search_query_.empty()) {
-        canvas.draw_text(search_x + 28.0f * u, search_y + 18.2f * u, "Search",
-                         nisaba::Paint(ph_col), 12.2f * u, "sans");
+        const std::string ph_str = i18n::tr("app.search");
+        float ph_x = rtl
+            ? (search_x + search_w - 28.0f * u - i18n::utf8_text_width(ph_str, search_font_sz))
+            : (search_x + 28.0f * u);
+        canvas.draw_text(ph_x, search_y + 18.2f * u, ph_str,
+                         nisaba::Paint(ph_col), search_font_sz, "sans");
         rect_search_clear_ = {};
     } else {
         std::string shown = search_query_;
-        if (shown.size() > 34) shown = shown.substr(shown.size() - 34);
-        canvas.draw_text(search_x + 28.0f * u, search_y + 18.2f * u, shown,
-                         nisaba::Paint(palette_.ink), 12.2f * u, "sans");
+        if (shown.size() > 48) shown = shown.substr(shown.size() - 48);
+        float shown_w = i18n::utf8_text_width(shown, search_font_sz);
+        float tx = rtl
+            ? std::max(search_x + 26.0f * u, search_x + search_w - 28.0f * u - shown_w)
+            : (search_x + 28.0f * u);
+        canvas.draw_text(tx, search_y + 18.2f * u, shown,
+                         nisaba::Paint(palette_.ink), search_font_sz, "sans");
 
-        // Clear (×) button inside right end of search pill
+        // Clear (×) button inside trailing end of search pill (left in RTL, right in LTR)
         float clr_sz = 16.0f * u;
-        float clr_x = search_x + search_w - clr_sz - 6.0f * u;
+        float clr_x = rtl ? (search_x + 6.0f * u) : (search_x + search_w - clr_sz - 6.0f * u);
         float clr_y = search_y + (search_h - clr_sz) * 0.5f;
         rect_search_clear_ = *nisaba::Rect::from_xywh(clr_x, clr_y, clr_sz, clr_sz);
         float ccx = clr_x + clr_sz * 0.5f;
@@ -488,17 +565,20 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     }
 
     if (search_focused_ && caret_timer_ < 0.55f) {
-        std::string shown = search_query_.size() > 34 ? search_query_.substr(search_query_.size() - 34) : search_query_;
-        float caret_x = std::min(search_x + search_w - 26.0f * u,
-                                 search_x + 28.0f * u + static_cast<float>(shown.size()) * 6.5f * u);
+        std::string shown = search_query_.size() > 48 ? search_query_.substr(search_query_.size() - 48) : search_query_;
+        float shown_w = i18n::utf8_text_width(shown, search_font_sz);
+        float caret_x = rtl
+            ? std::max(search_x + 26.0f * u, search_x + search_w - 28.0f * u - shown_w)
+            : std::min(search_x + search_w - 26.0f * u, search_x + 28.0f * u + shown_w);
         canvas.stroke_line(caret_x, search_y + 6.5f * u, caret_x, search_y + search_h - 6.5f * u,
                            nisaba::Paint(palette_.mint), nisaba::Stroke{1.2f * u});
     }
 
-    // 3. Floating Glass Island Left Sidebar (below the CSD search bar)
+    // 3. Floating Glass Island Sidebar (left in LTR, mirrored to right in RTL)
     const float sb_r = 16.0f * u;
     const float sb_top = search_y + search_h + sb_margin;
-    auto sidebar_rect = *nisaba::Rect::from_xywh(sb_margin, sb_top, sidebar_w,
+    const float sb_x = rtl ? std::max(0.0f, width_ - sb_margin - sidebar_w) : sb_margin;
+    auto sidebar_rect = *nisaba::Rect::from_xywh(sb_x, sb_top, sidebar_w,
                                                  std::max(0.0f, height_ - sb_top - sb_margin));
     nisaba::Color sb_col = detail::apply_surface_opacity(palette_.sidebar_bg, std::clamp(window_opacity_ * 0.94f, 0.0f, 1.0f));
     canvas.fill_round_rect(sidebar_rect, sb_r, sb_r, nisaba::Paint(sb_col));
@@ -532,18 +612,32 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
         canvas.stroke_round_rect(rect_account_card_, 12.0f * u, 12.0f * u, nisaba::Paint(card_rim), nisaba::Stroke{0.75f});
 
         const float av_sz = 36.0f * u;
-        const float av_cx = rect_account_card_.left() + 10.0f * u + av_sz * 0.5f;
+        const float av_cx = rtl
+            ? (rect_account_card_.right() - 10.0f * u - av_sz * 0.5f)
+            : (rect_account_card_.left() + 10.0f * u + av_sz * 0.5f);
         const float av_cy = rect_account_card_.top() + card_h * 0.5f;
         const std::string& disp = current_user_.real_name.empty() ? current_user_.username : current_user_.real_name;
         draw_user_avatar(canvas, av_cx, av_cy, av_sz, disp, current_user_.avatar_color, u, current_user_.icon_path);
 
-        const float tx = rect_account_card_.left() + 10.0f * u + av_sz + 10.0f * u;
         std::string shown_name = disp.size() > 16 ? (disp.substr(0, 14) + "..") : disp;
-        canvas.draw_text(tx, rect_account_card_.top() + 24.5f * u, shown_name,
-                         nisaba::Paint(palette_.ink), 13.0f * u, "sans");
-        const char* role_sub = current_user_.is_admin ? "Administrator" : "Standard User";
-        canvas.draw_text(tx, rect_account_card_.top() + 40.5f * u, role_sub,
-                         nisaba::Paint(palette_.faint), 11.0f * u, "sans");
+        const std::string role_sub = current_user_.is_admin ? i18n::tr("app.admin") : i18n::tr("app.standard_user");
+        if (rtl) {
+            const float text_right = rect_account_card_.right() - 10.0f * u - av_sz - 10.0f * u;
+            float nw = i18n::utf8_text_width(shown_name, 13.0f * u);
+            float rw = i18n::utf8_text_width(role_sub, 11.0f * u);
+            canvas.draw_text(std::max(rect_account_card_.left() + 8.0f * u, text_right - nw),
+                             rect_account_card_.top() + 24.5f * u, shown_name,
+                             nisaba::Paint(palette_.ink), 13.0f * u, "sans");
+            canvas.draw_text(std::max(rect_account_card_.left() + 8.0f * u, text_right - rw),
+                             rect_account_card_.top() + 40.5f * u, role_sub,
+                             nisaba::Paint(palette_.faint), 11.0f * u, "sans");
+        } else {
+            const float tx = rect_account_card_.left() + 10.0f * u + av_sz + 10.0f * u;
+            canvas.draw_text(tx, rect_account_card_.top() + 24.5f * u, shown_name,
+                             nisaba::Paint(palette_.ink), 13.0f * u, "sans");
+            canvas.draw_text(tx, rect_account_card_.top() + 40.5f * u, role_sub,
+                             nisaba::Paint(palette_.faint), 11.0f * u, "sans");
+        }
 
         list_top = rect_account_card_.bottom() + 8.0f * u;
     } else {
@@ -571,7 +665,9 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     const float start_cursor_y = cursor_y;
 
     if (visible_tab_indices_.empty()) {
-        canvas.draw_text(tab_x + 48.0f * u, list_top + 36.0f * u, "No results",
+        const std::string no_res = i18n::tr("app.no_results");
+        float nr_w = i18n::utf8_text_width(no_res, 12.5f * u);
+        canvas.draw_text(tab_x + std::max(8.0f * u, (tab_w - nr_w) * 0.5f), list_top + 36.0f * u, no_res,
                          nisaba::Paint(palette_.faint), 12.5f * u, "sans");
     } else {
         std::string last_group;
@@ -599,9 +695,13 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
         }
         cursor_y = layout_y - sidebar_scroll_y_;
 
-        // Draw group labels
+        // Draw localized group labels (right-aligned in RTL)
         for (const auto& [gname, gy] : group_headers) {
-            canvas.draw_text(tab_x + 6.0f * u, gy + 12.0f * u, gname,
+            const std::string loc_group = tr_group_name(gname);
+            float gx = rtl
+                ? (tab_x + tab_w - 6.0f * u - i18n::utf8_text_width(loc_group, 11.2f * u))
+                : (tab_x + 6.0f * u);
+            canvas.draw_text(gx, gy + 12.0f * u, loc_group,
                              nisaba::Paint(palette_.faint), 11.2f * u, "sans");
         }
 
@@ -622,11 +722,11 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
             canvas.fill_round_rect(pill_r, 10.0f * u, 10.0f * u, nisaba::Paint(palette_.active_tab));
         }
 
-        // Second pass: draw icons and labels crisp on top of gliding active pill
+        // Second pass: draw icons and labels crisp on top of gliding active pill (mirrored in RTL)
         for (size_t idx : visible_tab_indices_) {
             const auto& tab = nav_tabs_[idx];
             float iy = tab.rect.top();
-            float badge_x = tab_x + badge_pad;
+            float badge_x = rtl ? (tab_x + tab_w - badge_pad - badge_sz) : (tab_x + badge_pad);
             float badge_y = iy + badge_pad;
             vaxp::draw_icon_badge(canvas, badge_x, badge_y, badge_sz, tab.icon_color, u);
 
@@ -662,7 +762,11 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
                 case SectionId::Power:          VectorIcons::draw_power(canvas, icon_cx, icon_cy, icon_r, icon_col); break;
             }
 
-            canvas.draw_text(badge_x + badge_sz + 9.0f * u, iy + 21.5f * u, tab.name,
+            const std::string loc_name = tr_nav_name(tab.id, tab.name);
+            float label_x = rtl
+                ? std::max(tab_x + 6.0f * u, badge_x - 9.0f * u - i18n::utf8_text_width(loc_name, 12.6f * u))
+                : (badge_x + badge_sz + 9.0f * u);
+            canvas.draw_text(label_x, iy + 21.5f * u, loc_name,
                              nisaba::Paint(palette_.ink), 12.6f * u, "sans");
         }
     }
@@ -672,9 +776,11 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
     sidebar_scroll_y_ = std::clamp(sidebar_scroll_y_, 0.0f, sidebar_max_scroll_);
     canvas.restore();
 
-    // 5. Right Content Area: Physics-Animated Page Transition (clipped below 40px floating header)
-    auto content_rect = *nisaba::Rect::from_xywh(sidebar_right, tb_h,
-                                                 std::max(0.0f, width_ - sidebar_right),
+    // 5. Content Area (right of sidebar in LTR, left of sidebar in RTL): Physics-Animated Page Transition
+    const float content_x = rtl ? 0.0f : sidebar_span;
+    const float content_w = std::max(0.0f, width_ - sidebar_span);
+    auto content_rect = *nisaba::Rect::from_xywh(content_x, tb_h,
+                                                 content_w,
                                                  std::max(0.0f, height_ - tb_h));
     const bool transitioning = page_anim_.is_animating() && prev_section_ != current_section_;
     const float page_t = transitioning ? std::clamp(page_anim_.value(), 0.0f, 1.0f) : 1.0f;
@@ -701,12 +807,12 @@ void SettingsApp::render(nisaba::gpu::GpuCanvas& canvas) {
                 out_dy =  v_out * page_t;
                 break;
             case PageTransitionMode::SlideForward:
-                in_dx  =  h_in * (1.0f - page_t);
-                out_dx = -h_out * page_t;
+                in_dx  = (rtl ? -h_in :  h_in) * (1.0f - page_t);
+                out_dx = (rtl ?  h_out : -h_out) * page_t;
                 break;
             case PageTransitionMode::SlideBack:
-                in_dx  = -h_in * (1.0f - page_t);
-                out_dx =  h_out * page_t;
+                in_dx  = (rtl ?  h_in : -h_in) * (1.0f - page_t);
+                out_dx = (rtl ? -h_out :  h_out) * page_t;
                 break;
             case PageTransitionMode::None:
                 break;
@@ -876,10 +982,16 @@ bool SettingsApp::handle_key_down(int key, int mods) {
         return false;
     }
 
-    // Backspace (ASCII 8, X11 65288, Linux/Wayland 14, GLFW 259)
+    // Backspace (ASCII 8, X11 65288, Linux/Wayland 14, GLFW 259) — UTF-8 codepoint safe
     if (key == 8 || key == 14 || key == 127 || key == 259 || key == 65288) {
         if (!search_query_.empty()) {
-            search_query_.pop_back();
+            while (!search_query_.empty() &&
+                   (static_cast<unsigned char>(search_query_.back()) & 0xC0u) == 0x80u) {
+                search_query_.pop_back();
+            }
+            if (!search_query_.empty()) {
+                search_query_.pop_back();
+            }
             caret_timer_ = 0.0f;
             update_filtered_tabs();
         }

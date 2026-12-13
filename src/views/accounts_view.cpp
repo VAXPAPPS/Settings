@@ -1,4 +1,5 @@
 #include "settings/views/accounts_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "nisaba/canvas/paint.hpp"
 #include "nisaba/gpu/gpu_texture.hpp"
@@ -361,7 +362,7 @@ bool apply_user_icon_to_system(uint32_t uid, const std::string& home_dir, bool i
                                const std::string& src_path, std::string& out_error) {
     std::string prepared = prepare_account_picture_png(src_path, uid);
     if (!is_readable_nonempty_file(prepared)) {
-        out_error = "Could not read selected image file.";
+        out_error = i18n::tr("accounts.err_read_img");
         return false;
     }
 
@@ -393,7 +394,7 @@ bool apply_user_icon_to_system(uint32_t uid, const std::string& home_dir, bool i
                     dbus_ok = true;
                     dbus_message_unref(reply);
                 } else if (dbus_error_is_set(&err)) {
-                    out_error = err.message ? err.message : "AccountsService denied icon update.";
+                    out_error = err.message ? err.message : i18n::tr("accounts.err_icon_denied");
                 }
             }
         }
@@ -407,7 +408,7 @@ bool apply_user_icon_to_system(uint32_t uid, const std::string& home_dir, bool i
         return true;
     }
     if (out_error.empty()) {
-        out_error = "Failed to update account picture.";
+        out_error = i18n::tr("accounts.err_icon_failed");
     }
     return false;
 }
@@ -814,23 +815,26 @@ void AccountsView::launch_choose_file_dialog() {
             start_dir = (home && home[0] != '\0') ? (std::string(home) + "/") : "/";
         }
 
+        const std::string dlg_title = i18n::tr("accounts.choose_picture");
+        const std::string img_files = i18n::tr("common.image_files");
+        const std::string all_files = i18n::tr("common.all_files");
         std::string picked;
         int rc = -1;
         if (std::system("command -v zenity >/dev/null 2>&1") == 0) {
             std::string cmd =
-                "zenity --file-selection --title='Choose a picture' "
+                "zenity --file-selection --title=" + shell_escape(dlg_title) + " "
                 "--filename=" + shell_escape(start_dir) + " "
-                "--file-filter='Image files | *.png *.jpg *.jpeg *.webp *.bmp *.qoi *.PNG *.JPG *.JPEG *.WEBP' "
-                "--file-filter='All files | *' 2>/dev/null";
+                "--file-filter=" + shell_escape(img_files + " | *.png *.jpg *.jpeg *.webp *.bmp *.qoi *.PNG *.JPG *.JPEG *.WEBP") + " "
+                "--file-filter=" + shell_escape(all_files + " | *") + " 2>/dev/null";
             picked = run_cmd_capture(cmd, &rc);
         } else if (std::system("command -v kdialog >/dev/null 2>&1") == 0) {
             std::string cmd =
-                "kdialog --getopenfilename " + shell_escape(start_dir) +
-                " 'Image files (*.png *.jpg *.jpeg *.webp *.bmp)' 2>/dev/null";
+                "kdialog --getopenfilename " + shell_escape(start_dir) + " " +
+                shell_escape(img_files + " (*.png *.jpg *.jpeg *.webp *.bmp)") + " 2>/dev/null";
             picked = run_cmd_capture(cmd, &rc);
         } else if (std::system("command -v yad >/dev/null 2>&1") == 0) {
             std::string cmd =
-                "yad --file-selection --title='Choose a picture' "
+                "yad --file-selection --title=" + shell_escape(dlg_title) + " "
                 "--filename=" + shell_escape(start_dir) + " 2>/dev/null";
             picked = run_cmd_capture(cmd, &rc);
         }
@@ -929,15 +933,15 @@ std::string* AccountsView::active_field_ptr() {
 void AccountsView::submit_add_user() {
     if (busy_.load()) return;
     if (!is_valid_linux_username(form_username_)) {
-        modal_error_ = "Use lowercase letters, digits, '-' or '_' (start with letter).";
+        modal_error_ = i18n::tr("accounts.err_username_fmt");
         return;
     }
     if (form_password_.empty()) {
-        modal_error_ = "Password is required.";
+        modal_error_ = i18n::tr("accounts.err_pass_required");
         return;
     }
     if (form_password_ != form_verify_) {
-        modal_error_ = "Passwords do not match.";
+        modal_error_ = i18n::tr("accounts.err_pass_mismatch");
         return;
     }
 
@@ -961,7 +965,7 @@ void AccountsView::submit_add_user() {
             modal_error_.clear();
         } else {
             std::lock_guard<std::mutex> lock(data_mutex_);
-            modal_error_ = out.empty() ? "Authorization cancelled or failed." : out;
+            modal_error_ = out.empty() ? i18n::tr("accounts.err_auth_failed") : out;
         }
         busy_.store(false);
     }).detach();
@@ -970,11 +974,11 @@ void AccountsView::submit_add_user() {
 void AccountsView::submit_change_password() {
     if (busy_.load()) return;
     if (form_new_pass_.empty()) {
-        modal_error_ = "New password cannot be empty.";
+        modal_error_ = i18n::tr("accounts.err_new_pass_empty");
         return;
     }
     if (form_new_pass_ != form_ver_pass_) {
-        modal_error_ = "Passwords do not match.";
+        modal_error_ = i18n::tr("accounts.err_pass_mismatch");
         return;
     }
 
@@ -1004,7 +1008,7 @@ void AccountsView::submit_change_password() {
             modal_ = ModalKind::None;
             modal_error_.clear();
         } else {
-            modal_error_ = out.empty() ? "Could not change password." : out;
+            modal_error_ = out.empty() ? i18n::tr("accounts.err_change_pass") : out;
         }
         busy_.store(false);
     }).detach();
@@ -1037,7 +1041,7 @@ void AccountsView::submit_delete_user() {
             modal_error_.clear();
         } else {
             std::lock_guard<std::mutex> lock(data_mutex_);
-            modal_error_ = out.empty() ? "Could not delete user." : out;
+            modal_error_ = out.empty() ? i18n::tr("accounts.err_delete_user") : out;
         }
         busy_.store(false);
     }).detach();
@@ -1063,6 +1067,7 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     }
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -1071,6 +1076,10 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
 
     const float eff_mx = (modal_ == ModalKind::None) ? mouse_x_ : -1000.0f;
     const float eff_my = (modal_ == ModalKind::None) ? mouse_y_ : -1000.0f;
+
+    const std::string lbl_admin = i18n::tr("app.admin");
+    const std::string lbl_standard = i18n::tr("app.standard");
+    const std::string lbl_logged_in = i18n::tr("accounts.logged_in");
 
     // ── 1. Users List Card (exact VAXP `accountspage.cpp` + `userrow.cpp`) ──
     const float user_row_h = 80.0f * u; // UserAvatar::kSize(48) + 2*16 = 80
@@ -1085,7 +1094,8 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
             auto row_r = *nisaba::Rect::from_xywh(cx, ry, avail_w, user_row_h);
             user_row_hits_.emplace_back(row_r, acc.uid);
 
-            float av_cx = cx + 16.0f * u + avatar_sz * 0.5f;
+            float av_cx = rtl ? (cx + avail_w - 16.0f * u - avatar_sz * 0.5f)
+                              : (cx + 16.0f * u + avatar_sz * 0.5f);
             float av_cy = ry + user_row_h * 0.5f;
             auto av_r = *nisaba::Rect::from_xywh(av_cx - avatar_sz * 0.5f, av_cy - avatar_sz * 0.5f, avatar_sz, avatar_sz);
             avatar_hits_.emplace_back(av_r, acc.uid);
@@ -1107,27 +1117,35 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
             draw_avatar_edit_overlay(canvas, av_cx, av_cy, avatar_sz, std::clamp(hov_ctrl.value(), 0.0f, 1.0f), u);
 
             // Username + optional real name & role
-            float tx = cx + 16.0f * u + avatar_sz + 14.0f * u;
-            canvas.draw_text(tx, ry + 35.0f * u, acc.username, nisaba::Paint(pal.ink), 13.8f * u, "sans");
-            std::string sub_line = acc.is_admin ? "Administrator" : "Standard";
+            std::string sub_line = acc.is_admin ? lbl_admin : lbl_standard;
             if (!acc.real_name.empty() && acc.real_name != acc.username) {
                 sub_line = acc.real_name + "  •  " + sub_line;
             }
-            canvas.draw_text(tx, ry + 54.0f * u, sub_line, nisaba::Paint(pal.faint), 11.8f * u, "sans");
+            if (rtl) {
+                float text_r = cx + avail_w - 16.0f * u - avatar_sz - 14.0f * u;
+                canvas.draw_text(text_r - i18n::utf8_text_width(acc.username, 13.8f * u),
+                                 ry + 35.0f * u, acc.username, nisaba::Paint(pal.ink), 13.8f * u, "sans");
+                canvas.draw_text(text_r - i18n::utf8_text_width(sub_line, 11.8f * u),
+                                 ry + 54.0f * u, sub_line, nisaba::Paint(pal.faint), 11.8f * u, "sans");
+            } else {
+                float tx = cx + 16.0f * u + avatar_sz + 14.0f * u;
+                canvas.draw_text(tx, ry + 35.0f * u, acc.username, nisaba::Paint(pal.ink), 13.8f * u, "sans");
+                canvas.draw_text(tx, ry + 54.0f * u, sub_line, nisaba::Paint(pal.faint), 11.8f * u, "sans");
+            }
 
-            // Right side: "Logged in" + VAXP highlight `ⓘ` icon (`userrow.cpp:193-220`)
-            float info_cx = cx + avail_w - 26.0f * u;
+            // Trailing side: "Logged in" + VAXP highlight `ⓘ` icon (`userrow.cpp:193-220`)
+            float info_cx = rtl ? (cx + 26.0f * u) : (cx + avail_w - 26.0f * u);
             vaxp::draw_info_circle(canvas, info_cx, av_cy, 8.2f * u, pal.mint, u);
 
             if (acc.is_logged_in) {
-                const char* li = "Logged in";
-                float lw = static_cast<float>(std::string_view(li).size()) * 6.3f * u;
-                canvas.draw_text(info_cx - 18.0f * u - lw, av_cy + 4.5f * u, li,
+                float lw = i18n::utf8_text_width(lbl_logged_in, 12.2f * u);
+                float li_x = rtl ? (info_cx + 18.0f * u) : (info_cx - 18.0f * u - lw);
+                canvas.draw_text(li_x, av_cy + 4.5f * u, lbl_logged_in,
                                  nisaba::Paint(pal.faint), 12.2f * u, "sans");
             }
 
             if (i + 1 < snap_users.size()) {
-                vaxp::draw_row_divider(canvas, cx, avail_w, ry + user_row_h, pal, u, 78.0f);
+                vaxp::draw_row_divider(canvas, cx, avail_w, ry + user_row_h, pal, u, rtl ? 16.0f : 78.0f);
             }
         }
         cy += card_h + 16.0f * u;
@@ -1137,7 +1155,7 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     {
         const float btn_h = 36.0f * u; // metrics::buttonHeight = 36
         rect_add_user_btn_ = *nisaba::Rect::from_xywh(cx, cy, avail_w, btn_h);
-        vaxp::draw_button(canvas, rect_add_user_btn_, "Add user",
+        vaxp::draw_button(canvas, rect_add_user_btn_, i18n::tr("accounts.add_user"),
                            rect_contains(rect_add_user_btn_, eff_mx, eff_my), false, pal, u);
         cy += btn_h + 24.0f * u;
     }
@@ -1172,7 +1190,7 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
         canvas.stroke_round_rect(rect_modal_card_, rad, rad,
                                  nisaba::Paint(pal.rim),
                                  nisaba::Stroke{1.0f});
-        float tw = static_cast<float>(title.size()) * 7.2f * u;
+        float tw = i18n::utf8_text_width(title, 14.2f * u);
         canvas.draw_text(dx + (dw - tw) * 0.5f, dy + 28.0f * u, title, nisaba::Paint(pal.ink), 14.2f * u, "sans");
         return dy + 44.0f * u;
     };
@@ -1181,6 +1199,9 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     rect_modal_change_pw_ = rect_modal_delete_ = rect_modal_choose_file_ = rect_modal_primary_ = rect_modal_cancel_ = {};
     rect_f_user_ = rect_f_pass_ = rect_f_ver_ = {};
     rect_f_cur_pw_ = rect_f_new_pw_ = rect_f_ver_pw_ = {};
+
+    const std::string lbl_cancel = i18n::tr("common.cancel");
+    const std::string lbl_required = i18n::tr("common.required");
 
     if (modal_ == ModalKind::ChoosePicture && sel_acc) {
         // Exact VAXP `picturedialog.cpp`:
@@ -1197,7 +1218,7 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
 
         const float dh = 44.0f * u + preview_sz + 16.0f * u + grid_card_h + 16.0f * u +
                          (err_txt.empty() ? 0.0f : 22.0f * u) + 34.0f * u + 18.0f * u;
-        float my = draw_modal_shell(dh, "Choose a picture");
+        float my = draw_modal_shell(dh, i18n::tr("accounts.choose_picture"));
         float ix = rect_modal_card_.left() + pad;
 
         // 1. Centered 96px live preview
@@ -1242,27 +1263,35 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
 
         float by = my + grid_card_h + 16.0f * u;
         if (!err_txt.empty()) {
-            canvas.draw_text(ix + 4.0f * u, by + 6.0f * u, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+            float ex = rtl ? std::max(ix, ix + inner_w - 4.0f * u - i18n::utf8_text_width(err_txt, 11.4f * u))
+                           : (ix + 4.0f * u);
+            canvas.draw_text(ex, by + 6.0f * u, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
             by += 22.0f * u;
         }
 
         // 3. Bottom button row: [Choose File…]   [Cancel] [Save] (`picturedialog.cpp:212-223`)
         const float bh = 34.0f * u;
-        const float choose_w = 114.0f * u;
-        const float cancel_w = 78.0f * u;
-        const float save_w = 78.0f * u;
-        rect_modal_choose_file_ = *nisaba::Rect::from_xywh(ix, by, choose_w, bh);
-        vaxp::draw_button(canvas, rect_modal_choose_file_,
-                           file_dialog_open_.load() ? "Opening…" : "Choose File…",
+        const std::string choose_lbl = file_dialog_open_.load() ? i18n::tr("accounts.opening") : i18n::tr("accounts.choose_file");
+        const std::string save_lbl = busy_.load() ? i18n::tr("common.saving") : i18n::tr("common.save");
+        const float choose_w = std::max(114.0f * u, i18n::utf8_text_width(choose_lbl, 12.2f * u) + 24.0f * u);
+        const float cancel_w = std::max(78.0f * u, i18n::utf8_text_width(lbl_cancel, 12.2f * u) + 24.0f * u);
+        const float save_w = std::max(78.0f * u, i18n::utf8_text_width(save_lbl, 12.2f * u) + 24.0f * u);
+        if (rtl) {
+            rect_modal_choose_file_ = *nisaba::Rect::from_xywh(ix + inner_w - choose_w, by, choose_w, bh);
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix, by, save_w, bh);
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(rect_modal_primary_.right() + 8.0f * u, by, cancel_w, bh);
+        } else {
+            rect_modal_choose_file_ = *nisaba::Rect::from_xywh(ix, by, choose_w, bh);
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + inner_w - save_w, by, save_w, bh);
+            rect_modal_cancel_  = *nisaba::Rect::from_xywh(rect_modal_primary_.left() - 8.0f * u - cancel_w, by, cancel_w, bh);
+        }
+        vaxp::draw_button(canvas, rect_modal_choose_file_, choose_lbl,
                            rect_contains(rect_modal_choose_file_, mouse_x_, mouse_y_), false, pal, u);
-
-        rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + inner_w - save_w, by, save_w, bh);
-        rect_modal_cancel_  = *nisaba::Rect::from_xywh(rect_modal_primary_.left() - 8.0f * u - cancel_w, by, cancel_w, bh);
-        vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel",
+        vaxp::draw_button(canvas, rect_modal_cancel_, lbl_cancel,
                            rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
 
         const bool can_save = !snap_pic_sel.empty() && snap_pic_sel != snap_pic_init && !busy_.load();
-        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? "Saving…" : "Save",
+        vaxp::draw_button(canvas, rect_modal_primary_, save_lbl,
                            can_save && rect_contains(rect_modal_primary_, mouse_x_, mouse_y_), can_save, pal, u);
     } else if (modal_ == ModalKind::UserDetails && sel_acc) {
         const float av_sz = 64.0f * u;
@@ -1285,133 +1314,180 @@ void AccountsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
         my += av_sz + 14.0f * u;
 
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(ix, my, inner_w, row_h * 4.0f), pal, u);
-        auto draw_ir = [&](float y, const char* k, const std::string& v, bool div) {
-            canvas.draw_text(ix + 14.0f * u, y + row_h * 0.5f + 4.5f * u, k, nisaba::Paint(pal.ink), 13.0f * u, "sans");
-            float vw = static_cast<float>(v.size()) * 6.3f * u;
-            canvas.draw_text(ix + inner_w - 14.0f * u - vw, y + row_h * 0.5f + 4.5f * u, v, nisaba::Paint(pal.faint), 12.2f * u, "sans");
+        auto draw_ir = [&](float y, const std::string& k, const std::string& v, bool div) {
+            float kw = i18n::utf8_text_width(k, 13.0f * u);
+            float vw = i18n::utf8_text_width(v, 12.2f * u);
+            float kx = rtl ? (ix + inner_w - 14.0f * u - kw) : (ix + 14.0f * u);
+            float vx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - vw);
+            canvas.draw_text(kx, y + row_h * 0.5f + 4.5f * u, k, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            canvas.draw_text(vx, y + row_h * 0.5f + 4.5f * u, v, nisaba::Paint(pal.faint), 12.2f * u, "sans");
             if (div) vaxp::draw_row_divider(canvas, ix, inner_w, y + row_h, pal, u);
         };
-        draw_ir(my, "Account type", sel_acc->is_admin ? "Administrator" : "Standard", true);
-        draw_ir(my + row_h, "User ID", std::to_string(sel_acc->uid), true);
-        draw_ir(my + row_h * 2.0f, "Home folder", sel_acc->home_dir, true);
+        draw_ir(my, i18n::tr("accounts.account_type"), sel_acc->is_admin ? lbl_admin : lbl_standard, true);
+        draw_ir(my + row_h, i18n::tr("accounts.user_id"), std::to_string(sel_acc->uid), true);
+        draw_ir(my + row_h * 2.0f, i18n::tr("accounts.home_folder"), sel_acc->home_dir, true);
 
         rect_modal_change_pw_ = vaxp::draw_navigation_row(
-            canvas, ix, inner_w, my + row_h * 3.0f, row_h, "Change password…", "",
+            canvas, ix, inner_w, my + row_h * 3.0f, row_h, i18n::tr("accounts.change_password_dots"), "",
             false, mouse_x_, mouse_y_, pal, u, false);
 
         float by = my + row_h * 4.0f + 16.0f * u;
         float bh = 34.0f * u;
         if (!sel_acc->is_logged_in) {
-            rect_modal_delete_ = *nisaba::Rect::from_xywh(ix, by, 134.0f * u, bh);
-            vaxp::draw_button(canvas, rect_modal_delete_, "Delete this user",
+            const std::string del_lbl = i18n::tr("accounts.delete_this_user");
+            float del_w = std::max(134.0f * u, i18n::utf8_text_width(del_lbl, 12.2f * u) + 24.0f * u);
+            float del_x = rtl ? (ix + inner_w - del_w) : ix;
+            rect_modal_delete_ = *nisaba::Rect::from_xywh(del_x, by, del_w, bh);
+            vaxp::draw_button(canvas, rect_modal_delete_, del_lbl,
                                rect_contains(rect_modal_delete_, mouse_x_, mouse_y_), false, pal, u, true);
         }
-        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + inner_w - 86.0f * u, by, 86.0f * u, bh);
-        vaxp::draw_button(canvas, rect_modal_cancel_, "Done",
+        const std::string done_lbl = i18n::tr("common.done");
+        float done_w = std::max(86.0f * u, i18n::utf8_text_width(done_lbl, 12.2f * u) + 24.0f * u);
+        float done_x = rtl ? ix : (ix + inner_w - done_w);
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(done_x, by, done_w, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, done_lbl,
                            rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), true, pal, u);
     } else if (modal_ == ModalKind::ConfirmDelete && sel_acc) {
         const float dh = 166.0f * u + (err_txt.empty() ? 0.0f : 22.0f * u);
-        float my = draw_modal_shell(dh, "Delete this user");
+        float my = draw_modal_shell(dh, i18n::tr("accounts.delete_this_user"));
         float ix = rect_modal_card_.left() + pad;
-        canvas.draw_text(ix, my + 18.0f * u, "Delete user \"" + sel_acc->username + "\"?",
-                         nisaba::Paint(pal.ink), 13.0f * u, "sans");
-        canvas.draw_text(ix, my + 38.0f * u, "Their home directory and contents will be permanently deleted.",
-                         nisaba::Paint(pal.faint), 11.4f * u, "sans");
+        const std::string del_title = i18n::tr_fmt("accounts.delete_confirm_title", {sel_acc->username});
+        const std::string del_body = i18n::tr("accounts.delete_confirm_body");
+        float tx1 = rtl ? std::max(ix, ix + inner_w - i18n::utf8_text_width(del_title, 13.0f * u)) : ix;
+        float tx2 = rtl ? std::max(ix, ix + inner_w - i18n::utf8_text_width(del_body, 11.4f * u)) : ix;
+        canvas.draw_text(tx1, my + 18.0f * u, del_title, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        canvas.draw_text(tx2, my + 38.0f * u, del_body, nisaba::Paint(pal.faint), 11.4f * u, "sans");
         float by = my + 60.0f * u;
         if (!err_txt.empty()) {
-            canvas.draw_text(ix, by, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+            float ex = rtl ? std::max(ix, ix + inner_w - i18n::utf8_text_width(err_txt, 11.4f * u)) : ix;
+            canvas.draw_text(ex, by, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
             by += 22.0f * u;
         }
         float bw = (inner_w - 10.0f * u) * 0.5f, bh = 34.0f * u;
-        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
-        vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel", rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
-        rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
-        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? "Deleting..." : "Delete",
+        if (rtl) {
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        } else {
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        }
+        vaxp::draw_button(canvas, rect_modal_cancel_, lbl_cancel, rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? i18n::tr("common.deleting") : i18n::tr("common.delete"),
                            rect_contains(rect_modal_primary_, mouse_x_, mouse_y_), false, pal, u, true);
     } else if (modal_ == ModalKind::ChangePassword && sel_acc) {
         const float dh = 44.0f * u + row_h * 3.0f + 72.0f * u + (err_txt.empty() ? 0.0f : 22.0f * u);
-        float my = draw_modal_shell(dh, "Change password");
+        const std::string ch_pw_lbl = i18n::tr("accounts.change_password");
+        float my = draw_modal_shell(dh, ch_pw_lbl);
         float ix = rect_modal_card_.left() + pad;
         const float fw = 196.0f * u, fh = 30.0f * u;
-        const float fx = ix + inner_w - 14.0f * u - fw;
+        const float fx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - fw);
 
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(ix, my, inner_w, row_h * 3.0f), pal, u);
-        canvas.draw_text(ix + 14.0f * u, my + row_h * 0.5f + 4.5f * u, "User name", nisaba::Paint(pal.ink), 13.0f * u, "sans");
-        float uw = static_cast<float>(sel_acc->username.size()) * 6.4f * u;
-        canvas.draw_text(ix + inner_w - 14.0f * u - uw, my + row_h * 0.5f + 4.5f * u, sel_acc->username,
+        const std::string uname_lbl = i18n::tr("accounts.user_name");
+        float ulx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(uname_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        float uw = i18n::utf8_text_width(sel_acc->username, 12.4f * u);
+        float uvx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - uw);
+        canvas.draw_text(ulx, my + row_h * 0.5f + 4.5f * u, uname_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        canvas.draw_text(uvx, my + row_h * 0.5f + 4.5f * u, sel_acc->username,
                          nisaba::Paint(pal.faint), 12.4f * u, "sans");
         vaxp::draw_row_divider(canvas, ix, inner_w, my + row_h, pal, u);
 
         float r2 = my + row_h;
-        canvas.draw_text(ix + 14.0f * u, r2 + row_h * 0.5f + 4.5f * u, "New password", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        const std::string npw_lbl = i18n::tr("accounts.new_password");
+        float r2_lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(npw_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(r2_lx, r2 + row_h * 0.5f + 4.5f * u, npw_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
         rect_f_new_pw_ = *nisaba::Rect::from_xywh(fx, r2 + (row_h - fh) * 0.5f, fw, fh);
-        vaxp::draw_text_field(canvas, rect_f_new_pw_, masked_dots(form_new_pass_.size()), "Required",
+        vaxp::draw_text_field(canvas, rect_f_new_pw_, masked_dots(form_new_pass_.size()), lbl_required,
                                focused_field_ == FieldId::PassNew, !busy_.load(), caret_phase_, pal, u);
         vaxp::draw_row_divider(canvas, ix, inner_w, r2 + row_h, pal, u);
 
         float r3 = r2 + row_h;
-        canvas.draw_text(ix + 14.0f * u, r3 + row_h * 0.5f + 4.5f * u, "Verify password", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        const std::string vpw_lbl = i18n::tr("accounts.verify_password");
+        float r3_lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(vpw_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(r3_lx, r3 + row_h * 0.5f + 4.5f * u, vpw_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
         rect_f_ver_pw_ = *nisaba::Rect::from_xywh(fx, r3 + (row_h - fh) * 0.5f, fw, fh);
-        vaxp::draw_text_field(canvas, rect_f_ver_pw_, masked_dots(form_ver_pass_.size()), "Required",
+        vaxp::draw_text_field(canvas, rect_f_ver_pw_, masked_dots(form_ver_pass_.size()), lbl_required,
                                focused_field_ == FieldId::PassVerify, !busy_.load(), caret_phase_, pal, u);
 
         float by = my + row_h * 3.0f + 16.0f * u;
         if (!err_txt.empty()) {
-            canvas.draw_text(ix + 4.0f * u, by + 6.0f * u, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+            float ex = rtl ? std::max(ix, ix + inner_w - 4.0f * u - i18n::utf8_text_width(err_txt, 11.4f * u))
+                           : (ix + 4.0f * u);
+            canvas.draw_text(ex, by + 6.0f * u, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
             by += 22.0f * u;
         }
         float bw = (inner_w - 10.0f * u) * 0.5f, bh = 34.0f * u;
-        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
-        vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel", rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
-        rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
-        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? "Saving..." : "Change password",
+        if (rtl) {
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        } else {
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        }
+        vaxp::draw_button(canvas, rect_modal_cancel_, lbl_cancel, rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? i18n::tr("common.saving") : ch_pw_lbl,
                            rect_contains(rect_modal_primary_, mouse_x_, mouse_y_), true, pal, u);
     } else if (modal_ == ModalKind::AddUser) {
         const float dh = 44.0f * u + row_h * 4.0f + 72.0f * u + (err_txt.empty() ? 0.0f : 22.0f * u);
-        float my = draw_modal_shell(dh, "Add new user");
+        float my = draw_modal_shell(dh, i18n::tr("accounts.add_new_user"));
         float ix = rect_modal_card_.left() + pad;
         const float fw = 196.0f * u, fh = 30.0f * u;
-        const float fx = ix + inner_w - 14.0f * u - fw;
+        const float fx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - fw);
 
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(ix, my, inner_w, row_h * 4.0f), pal, u);
         float ry = my;
-        canvas.draw_text(ix + 14.0f * u, ry + row_h * 0.5f + 4.5f * u, "User name", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        const std::string uname_lbl = i18n::tr("accounts.user_name");
+        float r1_lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(uname_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(r1_lx, ry + row_h * 0.5f + 4.5f * u, uname_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
         rect_f_user_ = *nisaba::Rect::from_xywh(fx, ry + (row_h - fh) * 0.5f, fw, fh);
-        vaxp::draw_text_field(canvas, rect_f_user_, form_username_, "Required",
+        vaxp::draw_text_field(canvas, rect_f_user_, form_username_, lbl_required,
                                focused_field_ == FieldId::AddUsername, !busy_.load(), caret_phase_, pal, u);
         vaxp::draw_row_divider(canvas, ix, inner_w, ry + row_h, pal, u);
 
         ry += row_h;
-        canvas.draw_text(ix + 14.0f * u, ry + row_h * 0.5f + 4.5f * u, "Password", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        const std::string pass_lbl = i18n::tr("accounts.password");
+        float r2_lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(pass_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(r2_lx, ry + row_h * 0.5f + 4.5f * u, pass_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
         rect_f_pass_ = *nisaba::Rect::from_xywh(fx, ry + (row_h - fh) * 0.5f, fw, fh);
-        vaxp::draw_text_field(canvas, rect_f_pass_, masked_dots(form_password_.size()), "Required",
+        vaxp::draw_text_field(canvas, rect_f_pass_, masked_dots(form_password_.size()), lbl_required,
                                focused_field_ == FieldId::AddPassword, !busy_.load(), caret_phase_, pal, u);
         vaxp::draw_row_divider(canvas, ix, inner_w, ry + row_h, pal, u);
 
         ry += row_h;
-        canvas.draw_text(ix + 14.0f * u, ry + row_h * 0.5f + 4.5f * u, "Verify password", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        const std::string ver_lbl = i18n::tr("accounts.verify_password");
+        float r3_lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(ver_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(r3_lx, ry + row_h * 0.5f + 4.5f * u, ver_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
         rect_f_ver_ = *nisaba::Rect::from_xywh(fx, ry + (row_h - fh) * 0.5f, fw, fh);
-        vaxp::draw_text_field(canvas, rect_f_ver_, masked_dots(form_verify_.size()), "Required",
+        vaxp::draw_text_field(canvas, rect_f_ver_, masked_dots(form_verify_.size()), lbl_required,
                                focused_field_ == FieldId::AddVerify, !busy_.load(), caret_phase_, pal, u);
         vaxp::draw_row_divider(canvas, ix, inner_w, ry + row_h, pal, u);
 
         ry += row_h;
-        canvas.draw_text(ix + 14.0f * u, ry + row_h * 0.5f + 4.5f * u, "Account type", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        const std::string type_lbl = i18n::tr("accounts.account_type");
+        float r4_lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(type_lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(r4_lx, ry + row_h * 0.5f + 4.5f * u, type_lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
         auto tray_r = *nisaba::Rect::from_xywh(fx, ry + (row_h - fh) * 0.5f, fw, fh);
         rects_type_segs_ = vaxp::draw_segmented_control(
-            canvas, tray_r, {"Standard", "Admin"}, form_account_type_,
+            canvas, tray_r, {lbl_standard, i18n::tr("app.admin_short")}, form_account_type_,
             mouse_x_, mouse_y_, pal, u, "seg:accounts:add_type");
 
         float by = my + row_h * 4.0f + 16.0f * u;
         if (!err_txt.empty()) {
-            canvas.draw_text(ix + 4.0f * u, by + 6.0f * u, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+            float ex = rtl ? std::max(ix, ix + inner_w - 4.0f * u - i18n::utf8_text_width(err_txt, 11.4f * u))
+                           : (ix + 4.0f * u);
+            canvas.draw_text(ex, by + 6.0f * u, err_txt, nisaba::Paint(pal.alert), 11.4f * u, "sans");
             by += 22.0f * u;
         }
         float bw = (inner_w - 10.0f * u) * 0.5f, bh = 34.0f * u;
-        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
-        vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel", rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
-        rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
-        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? "Adding..." : "Add",
+        if (rtl) {
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        } else {
+            rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+            rect_modal_primary_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        }
+        vaxp::draw_button(canvas, rect_modal_cancel_, lbl_cancel, rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+        vaxp::draw_button(canvas, rect_modal_primary_, busy_.load() ? i18n::tr("common.adding") : i18n::tr("common.add"),
                            rect_contains(rect_modal_primary_, mouse_x_, mouse_y_), true, pal, u);
     }
 }

@@ -1,4 +1,5 @@
 #include "settings/views/effects_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/vector_icons.hpp"
 #include "nisaba/canvas/paint.hpp"
@@ -14,7 +15,7 @@ namespace settings {
 namespace {
 
 struct EffSliderMeta {
-    const char* label;
+    const char* key;
     float min_v;
     float max_v;
     bool is_int;
@@ -23,26 +24,26 @@ struct EffSliderMeta {
 };
 
 constexpr std::array<EffSliderMeta, 20> kEffSliders = {{
-    {"Border Thickness",     0.0f,  10.0f, true,  0, "px"},
-    {"Top Border Height",    0.0f,  48.0f, true,  0, "px"},
-    {"Corner Radius",        0.0f,  32.0f, true,  0, "px"},
-    {"Squircle Power",       1.0f,   5.0f, false, 1, ""},
-    {"Pixel Art Scale",      1.0f,   8.0f, false, 1, "x"},
-    {"Shadow Size",          0.0f,  64.0f, true,  0, "px"},
-    {"Shadow Blur",          0.0f,  64.0f, false, 1, "px"},
-    {"Shadow Offset X",    -32.0f,  32.0f, true,  0, "px"},
-    {"Shadow Offset Y",    -32.0f,  32.0f, true,  0, "px"},
-    {"Blur Radius",          0.0f,  16.0f, false, 1, "px"},
-    {"Blur Passes",          1.0f,   6.0f, true,  0, ""},
-    {"Blur Brightness",      0.40f,  1.60f, false, 2, ""},
-    {"Blur Contrast",        0.40f,  1.60f, false, 2, ""},
-    {"Frosted Grain Noise",  0.00f,  0.20f, false, 2, ""},
-    {"Backdrop Vibrancy",    0.00f,  1.50f, false, 2, ""},
-    {"Transition Speed",   150.0f, 900.0f, true,  0, "ms"},
-    {"Cube Zoom",            1.00f,  1.60f, false, 2, "x"},
-    {"Cube Tilt",            0.0f,  20.0f, false, 1, "deg"},
-    {"Cube Deform",          0.0f,   1.0f, false, 2, ""},
-    {"Cube Shading",         0.0f,   0.95f, false, 2, ""},
+    {"effects.border_thickness",   0.0f,  10.0f, true,  0, "px"},
+    {"effects.top_border_height",  0.0f,  48.0f, true,  0, "px"},
+    {"effects.corner_radius",      0.0f,  32.0f, true,  0, "px"},
+    {"effects.squircle_power",     1.0f,   5.0f, false, 1, ""},
+    {"effects.pixel_art_scale",    1.0f,   8.0f, false, 1, "x"},
+    {"effects.shadow_size",        0.0f,  64.0f, true,  0, "px"},
+    {"effects.shadow_blur",        0.0f,  64.0f, false, 1, "px"},
+    {"effects.shadow_offset_x",  -32.0f,  32.0f, true,  0, "px"},
+    {"effects.shadow_offset_y",  -32.0f,  32.0f, true,  0, "px"},
+    {"effects.blur_radius",        0.0f,  16.0f, false, 1, "px"},
+    {"effects.blur_passes",        1.0f,   6.0f, true,  0, ""},
+    {"effects.blur_brightness",    0.40f,  1.60f, false, 2, ""},
+    {"effects.blur_contrast",      0.40f,  1.60f, false, 2, ""},
+    {"effects.frosted_grain",      0.00f,  0.20f, false, 2, ""},
+    {"effects.backdrop_vibrancy",  0.00f,  1.50f, false, 2, ""},
+    {"effects.transition_speed", 150.0f, 900.0f, true,  0, "ms"},
+    {"effects.cube_zoom",          1.00f,  1.60f, false, 2, "x"},
+    {"effects.cube_tilt",          0.0f,  20.0f, false, 1, "deg"},
+    {"effects.cube_deform",        0.0f,   1.0f, false, 2, ""},
+    {"effects.cube_shading",       0.0f,   0.95f, false, 2, ""},
 }};
 
 const char* kColorPresets[] = {
@@ -65,10 +66,20 @@ float norm_to_val(float t, float mn, float mx) {
 }
 
 std::string short_filename(const std::string& p) {
-    if (p.empty()) return "None";
+    if (p.empty()) return i18n::tr("common.none");
     std::string fn = std::filesystem::path(p).filename().string();
     if (fn.size() > 22) fn = fn.substr(0, 20) + "…";
     return fn;
+}
+
+std::string shell_escape_single(const std::string& s) {
+    std::string out = "'";
+    for (char c : s) {
+        if (c == '\'') out += "'\\''";
+        else out += c;
+    }
+    out += "'";
+    return out;
 }
 
 } // namespace
@@ -109,17 +120,20 @@ void EffectsView::update(float /*dt*/) {
 }
 
 std::string EffectsView::get_status_badge() const {
-    if (cfg_.blur.enabled) return "Blur On";
-    return "Minimal";
+    if (cfg_.blur.enabled) return i18n::tr("effects.badge_blur_on");
+    return i18n::tr("effects.badge_minimal");
 }
 
 void EffectsView::pick_shader_file(const std::string& section, const std::string& key) {
     if (picking_file_.exchange(true)) return;
-    std::thread([this, section, key]() {
-        FILE* pipe = popen(
-            "zenity --file-selection --title='Choose GLSL Fragment Shader' "
-            "--file-filter='GLSL Shaders | *.frag *.glsl *.fs' --file-filter='All files | *' 2>/dev/null",
-            "r");
+    std::string title = i18n::tr("effects.choose_glsl");
+    std::string glsl_lbl = i18n::tr("effects.glsl_shaders");
+    std::string all_lbl = i18n::tr("common.all_files");
+    std::thread([this, section, key, title = std::move(title), glsl_lbl = std::move(glsl_lbl), all_lbl = std::move(all_lbl)]() {
+        std::string cmd = "zenity --file-selection --title=" + shell_escape_single(title) +
+                          " --file-filter=" + shell_escape_single(glsl_lbl + " | *.frag *.glsl *.fs") +
+                          " --file-filter=" + shell_escape_single(all_lbl + " | *") + " 2>/dev/null";
+        FILE* pipe = popen(cmd.c_str(), "r");
         std::string picked;
         if (pipe) {
             char buf[512];
@@ -179,6 +193,7 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     rects_transition_.clear();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -192,6 +207,17 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     const float sl_row_h = 48.0f * u;
     const float sw_row_h = 52.0f * u;
 
+    auto draw_row_label = [&](float ry, float h, const std::string& text) {
+        const float fsz = 13.0f * u;
+        const float ty = ry + h * 0.5f + 4.5f * u;
+        if (rtl) {
+            float tw = i18n::utf8_text_width(text, fsz);
+            canvas.draw_text(cx + avail_w - 16.0f * u - tw, ty, text, title_p, fsz, "sans");
+        } else {
+            canvas.draw_text(ix, ty, text, title_p, fsz, "sans");
+        }
+    };
+
     auto draw_inline_slider = [&](int idx, float ry, bool divider) {
         const auto& meta = kEffSliders[idx];
         float norm = std::clamp(sliders_[idx], 0.0f, 1.0f);
@@ -200,15 +226,17 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         if (meta.is_int) std::snprintf(vbuf, sizeof(vbuf), "%d%s", static_cast<int>(std::lround(val)), meta.unit);
         else if (meta.decimals == 1) std::snprintf(vbuf, sizeof(vbuf), "%.1f%s", val, meta.unit);
         else std::snprintf(vbuf, sizeof(vbuf), "%.2f%s", val, meta.unit);
-        rect_sliders_[idx] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, ry, sl_row_h, meta.label, vbuf, norm, pal, u, divider);
+        rect_sliders_[idx] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, ry, sl_row_h, i18n::tr(meta.key), vbuf, norm, pal, u, divider);
     };
 
-    auto draw_color_row = [&](float ry, const char* lbl, const std::string& cur_hex,
+    auto draw_color_row = [&](float ry, const std::string& lbl, const std::string& cur_hex,
                               const char* const* presets, std::vector<PillHit>& out, bool divider) {
-        canvas.draw_text(ix, ry + sw_row_h * 0.5f + 4.5f * u, lbl, title_p, 13.0f * u, "sans");
+        draw_row_label(ry, sw_row_h, lbl);
         float dot_r = 11.0f * u;
         float cell_w = 32.0f * u;
-        float sx0 = cx + avail_w - 16.0f * u - 8.0f * cell_w + (cell_w - dot_r * 2.0f) * 0.5f;
+        float sx0 = rtl
+            ? (cx + 16.0f * u + (cell_w - dot_r * 2.0f) * 0.5f)
+            : (cx + avail_w - 16.0f * u - 8.0f * cell_w + (cell_w - dot_r * 2.0f) * 0.5f);
         float ccy = ry + sw_row_h * 0.5f;
         for (int i = 0; i < 8; ++i) {
             float ccx = sx0 + i * cell_w + dot_r;
@@ -223,28 +251,28 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     };
 
     // ── 1. Window Borders & Corners ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Window Borders & Corners", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("effects.sec_borders"), pal, u, avail_w);
     {
         const float style_h = 52.0f * u;
         const float card_h = 3.0f * row_h + style_h + 5.0f * sl_row_h + 4.0f * sw_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
         float iy = cy;
-        rect_tog_border_enabled_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Enable window borders", cfg_.border.enabled, pal, u, true); iy += row_h;
-        rect_tog_no_radius_single_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Square single window", cfg_.border.no_radius_when_single, pal, u, true); iy += row_h;
-        rect_tog_no_border_single_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Hide border when single", cfg_.border.no_border_when_single, pal, u, true); iy += row_h;
+        rect_tog_border_enabled_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.enable_borders"), cfg_.border.enabled, pal, u, true); iy += row_h;
+        rect_tog_no_radius_single_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.square_single"), cfg_.border.no_radius_when_single, pal, u, true); iy += row_h;
+        rect_tog_no_border_single_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.hide_border_single"), cfg_.border.no_border_when_single, pal, u, true); iy += row_h;
 
-        struct StyleOpt { const char* id; const char* label; };
+        struct StyleOpt { const char* id; const char* key; };
         const StyleOpt styles[] = {
-            {"none", "None"}, {"solid", "Solid"}, {"double", "Double"},
-            {"gradient", "Grad"}, {"neon", "Neon"}, {"pixel_art", "Pixel"}, {"custom", "Custom"}
+            {"none", "effects.style_none"}, {"solid", "effects.style_solid"}, {"double", "effects.style_double"},
+            {"gradient", "effects.style_grad"}, {"neon", "effects.style_neon"}, {"pixel_art", "effects.style_pixel"}, {"custom", "effects.style_custom"}
         };
         float tray_h = 30.0f * u;
         float tray_y = iy + (style_h - tray_h) * 0.5f;
         std::vector<std::string> slabels;
         int sel_s = -1;
         for (int i = 0; i < 7; ++i) {
-            slabels.emplace_back(styles[i].label);
+            slabels.push_back(i18n::tr(styles[i].key));
             if (cfg_.border.style == styles[i].id) sel_s = i;
         }
         auto srects = vaxp::draw_segmented_control(
@@ -258,49 +286,54 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
 
         for (int i = 0; i < 5; ++i) { draw_inline_slider(i, iy, true); iy += sl_row_h; }
 
-        draw_color_row(iy, "Active border color",   cfg_.border.active_color,   kColorPresets, rects_active_colors_, true);   iy += sw_row_h;
-        draw_color_row(iy, "Inactive border color", cfg_.border.inactive_color, kColorPresets, rects_inactive_colors_, true); iy += sw_row_h;
-        draw_color_row(iy, "Accent border color",   cfg_.border.accent_color,   kColorPresets, rects_accent_colors_, true);   iy += sw_row_h;
-        draw_color_row(iy, "Urgent border color",   cfg_.border.urgent_color,   kColorPresets, rects_urgent_colors_, false);
+        draw_color_row(iy, i18n::tr("effects.active_border_col"),   cfg_.border.active_color,   kColorPresets, rects_active_colors_, true);   iy += sw_row_h;
+        draw_color_row(iy, i18n::tr("effects.inactive_border_col"), cfg_.border.inactive_color, kColorPresets, rects_inactive_colors_, true); iy += sw_row_h;
+        draw_color_row(iy, i18n::tr("effects.accent_border_col"),   cfg_.border.accent_color,   kColorPresets, rects_accent_colors_, true);   iy += sw_row_h;
+        draw_color_row(iy, i18n::tr("effects.urgent_border_col"),   cfg_.border.urgent_color,   kColorPresets, rects_urgent_colors_, false);
         cy += card_h + 24.0f * u;
     }
 
     // ── 2. Window Shadows (NEW: full border.shadows* controls) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Window Shadows", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("effects.sec_shadows"), pal, u, avail_w);
     {
         const float card_h = 3.0f * row_h + 4.0f * sl_row_h + sw_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
-        rect_tog_shadows_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Enable window shadows", cfg_.border.shadows, pal, u, true); iy += row_h;
-        rect_tog_shadow_floating_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Floating windows only", cfg_.border.shadow_only_floating, pal, u, true); iy += row_h;
-        rect_tog_layer_shadows_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Shadows on panels & overlays", cfg_.border.layer_shadows, pal, u, true); iy += row_h;
+        rect_tog_shadows_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.enable_shadows"), cfg_.border.shadows, pal, u, true); iy += row_h;
+        rect_tog_shadow_floating_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.floating_only"), cfg_.border.shadow_only_floating, pal, u, true); iy += row_h;
+        rect_tog_layer_shadows_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.shadows_panels"), cfg_.border.layer_shadows, pal, u, true); iy += row_h;
         for (int i = 5; i < 9; ++i) { draw_inline_slider(i, iy, true); iy += sl_row_h; }
-        draw_color_row(iy, "Shadow color", cfg_.border.shadows_color, kShadowPresets, rects_shadow_colors_, false);
+        draw_color_row(iy, i18n::tr("effects.shadow_col"), cfg_.border.shadows_color, kShadowPresets, rects_shadow_colors_, false);
         cy += card_h + 24.0f * u;
     }
 
     // ── 3. Background Blur & Material ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Background Blur & Material", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("effects.sec_blur"), pal, u, avail_w);
     {
         const float card_h = 5.0f * row_h + 6.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
-        rect_tog_blur_enabled_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Enable background blur", cfg_.blur.enabled, pal, u, true); iy += row_h;
-        rect_tog_blur_layer_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Blur panels, dock & popups", cfg_.blur.blur_layer, pal, u, true); iy += row_h;
-        rect_tog_blur_opt_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Optimized blur caching", cfg_.blur.blur_optimized, pal, u, true); iy += row_h;
-        rect_tog_blur_fp16_    = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "FP16 HDR backdrop buffer", cfg_.blur.fp16_backdrop, pal, u, true); iy += row_h;
+        rect_tog_blur_enabled_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.enable_blur"), cfg_.blur.enabled, pal, u, true); iy += row_h;
+        rect_tog_blur_layer_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.blur_panels"), cfg_.blur.blur_layer, pal, u, true); iy += row_h;
+        rect_tog_blur_opt_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.blur_caching"), cfg_.blur.blur_optimized, pal, u, true); iy += row_h;
+        rect_tog_blur_fp16_    = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("effects.hdr_backdrop"), cfg_.blur.fp16_backdrop, pal, u, true); iy += row_h;
 
         // Blur Material Segmented Control (`kawase` | `glass` | `frosted` | `crystal`)
-        canvas.draw_text(ix, iy + row_h * 0.5f + 4.5f * u, "Blur Material", title_p, 13.0f * u, "sans");
-        struct MatOpt { const char* id; const char* label; };
-        const MatOpt mats[] = {{"kawase", "Kawase"}, {"glass", "Glass"}, {"frosted", "Frosted"}, {"crystal", "Crystal"}};
+        draw_row_label(iy, row_h, i18n::tr("effects.blur_material"));
+        struct MatOpt { const char* id; const char* key; };
+        const MatOpt mats[] = {
+            {"kawase", "effects.mat_kawase"}, {"glass", "effects.mat_glass"},
+            {"frosted", "effects.mat_frosted"}, {"crystal", "effects.mat_crystal"}
+        };
         float mw = 280.0f * u, mh = 30.0f * u;
-        float mx = cx + avail_w - mw - 16.0f * u, my = iy + (row_h - mh) * 0.5f;
+        float mx = rtl ? (cx + 16.0f * u) : (cx + avail_w - mw - 16.0f * u);
+        float my = iy + (row_h - mh) * 0.5f;
         int sel_m = 0;
         for (int i = 0; i < 4; ++i) if (cfg_.blur.material == mats[i].id) sel_m = i;
         auto mrects = vaxp::draw_segmented_control(
             canvas, *nisaba::Rect::from_xywh(mx, my, mw, mh),
-            {"Kawase", "Glass", "Frosted", "Crystal"}, sel_m, mouse_x_, mouse_y_, pal, u, "seg:effects:blur_material");
+            {i18n::tr(mats[0].key), i18n::tr(mats[1].key), i18n::tr(mats[2].key), i18n::tr(mats[3].key)},
+            sel_m, mouse_x_, mouse_y_, pal, u, "seg:effects:blur_material");
         for (int i = 0; i < 4 && i < static_cast<int>(mrects.size()); ++i) {
             rects_blur_material_.push_back({mrects[i], mats[i].id});
         }
@@ -312,19 +345,20 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     }
 
     // ── 4. 3D Workspace Transitions ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Workspace Transitions", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("effects.sec_transitions"), pal, u, avail_w);
     {
         const float card_h = row_h + 5.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
-        canvas.draw_text(ix, cy + row_h * 0.5f + 4.5f * u, "Transition Style", title_p, 13.0f * u, "sans");
-        struct TrOpt { const char* id; const char* label; };
-        const TrOpt trs[] = {{"cube", "3D Cube"}, {"none", "Instant"}};
+        draw_row_label(cy, row_h, i18n::tr("effects.transition_style"));
+        struct TrOpt { const char* id; const char* key; };
+        const TrOpt trs[] = {{"cube", "effects.tr_cube"}, {"none", "effects.tr_instant"}};
         float tray_w = 186.0f * u, tray_h = 30.0f * u;
-        float tray_x = cx + avail_w - tray_w - 16.0f * u, tray_y = cy + (row_h - tray_h) * 0.5f;
+        float tray_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - tray_w - 16.0f * u);
+        float tray_y = cy + (row_h - tray_h) * 0.5f;
         int sel_tr = (cfg_.effects.workspace_transition == "none") ? 1 : 0;
         auto trects = vaxp::draw_segmented_control(
             canvas, *nisaba::Rect::from_xywh(tray_x, tray_y, tray_w, tray_h),
-            {"3D Cube", "Instant"}, sel_tr, mouse_x_, mouse_y_, pal, u, "seg:effects:ws_transition");
+            {i18n::tr(trs[0].key), i18n::tr(trs[1].key)}, sel_tr, mouse_x_, mouse_y_, pal, u, "seg:effects:ws_transition");
         for (int i = 0; i < 2 && i < static_cast<int>(trects.size()); ++i) {
             rects_transition_.push_back({trects[i], trs[i].id});
         }
@@ -335,38 +369,61 @@ void EffectsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     }
 
     // ── 5. Custom GLSL Shaders (Toggles + .frag File Pickers) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Custom GLSL Shaders", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("effects.sec_shaders"), pal, u, avail_w);
     {
         const float sh_row_h = 50.0f * u;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, 5.0f * sh_row_h), pal, u);
         float iy = cy;
+        const std::string choose_lbl = i18n::tr("common.choose");
 
-        auto draw_shader_row = [&](const char* label, const std::string& path, bool has_tog, bool tog_val,
+        auto draw_shader_row = [&](const std::string& label, const std::string& path, bool has_tog, bool tog_val,
                                    const char* tog_key, nisaba::Rect& out_tog, nisaba::Rect& out_pick, bool divider) {
-            canvas.draw_text(ix, iy + 20.5f * u, label, title_p, 13.0f * u, "sans");
-            canvas.draw_text(ix, iy + 37.5f * u, short_filename(path), nisaba::Paint(pal.faint), 11.2f * u, "sans");
-            float right_x = cx + avail_w - 16.0f * u;
-            if (has_tog) {
-                float sw_w = 38.0f * u, sw_h = 20.0f * u;
-                out_tog = *nisaba::Rect::from_xywh(right_x - sw_w, iy + (sh_row_h - sw_h) * 0.5f, sw_w, sw_h);
-                vaxp::draw_switch(canvas, out_tog.left(), out_tog.top(), tog_val, pal, u, tog_key);
-                right_x = out_tog.left() - 10.0f * u;
+            const std::string fname = short_filename(path);
+            if (rtl) {
+                float lw = i18n::utf8_text_width(label, 13.0f * u);
+                float fw = i18n::utf8_text_width(fname, 11.2f * u);
+                canvas.draw_text(cx + avail_w - 16.0f * u - lw, iy + 20.5f * u, label, title_p, 13.0f * u, "sans");
+                canvas.draw_text(cx + avail_w - 16.0f * u - fw, iy + 37.5f * u, fname, nisaba::Paint(pal.faint), 11.2f * u, "sans");
             } else {
-                out_tog = {};
+                canvas.draw_text(ix, iy + 20.5f * u, label, title_p, 13.0f * u, "sans");
+                canvas.draw_text(ix, iy + 37.5f * u, fname, nisaba::Paint(pal.faint), 11.2f * u, "sans");
             }
-            float bw = 82.0f * u, bh = 28.0f * u;
-            out_pick = *nisaba::Rect::from_xywh(right_x - bw, iy + (sh_row_h - bh) * 0.5f, bw, bh);
-            vaxp::draw_button(canvas, out_pick, "Choose…", rect_contains(out_pick, mouse_x_, mouse_y_), false, pal, u);
+            const float bw = std::max(82.0f * u, i18n::utf8_text_width(choose_lbl, 12.2f * u) + 20.0f * u);
+            const float bh = 28.0f * u;
+            if (rtl) {
+                float left_x = cx + 16.0f * u;
+                if (has_tog) {
+                    float sw_w = 38.0f * u, sw_h = 20.0f * u;
+                    out_tog = *nisaba::Rect::from_xywh(left_x, iy + (sh_row_h - sw_h) * 0.5f, sw_w, sw_h);
+                    vaxp::draw_switch(canvas, out_tog.left(), out_tog.top(), tog_val, pal, u, tog_key);
+                    left_x = out_tog.right() + 10.0f * u;
+                } else {
+                    out_tog = {};
+                }
+                out_pick = *nisaba::Rect::from_xywh(left_x, iy + (sh_row_h - bh) * 0.5f, bw, bh);
+            } else {
+                float right_x = cx + avail_w - 16.0f * u;
+                if (has_tog) {
+                    float sw_w = 38.0f * u, sw_h = 20.0f * u;
+                    out_tog = *nisaba::Rect::from_xywh(right_x - sw_w, iy + (sh_row_h - sw_h) * 0.5f, sw_w, sw_h);
+                    vaxp::draw_switch(canvas, out_tog.left(), out_tog.top(), tog_val, pal, u, tog_key);
+                    right_x = out_tog.left() - 10.0f * u;
+                } else {
+                    out_tog = {};
+                }
+                out_pick = *nisaba::Rect::from_xywh(right_x - bw, iy + (sh_row_h - bh) * 0.5f, bw, bh);
+            }
+            vaxp::draw_button(canvas, out_pick, choose_lbl, rect_contains(out_pick, mouse_x_, mouse_y_), false, pal, u);
             if (divider) vaxp::draw_row_divider(canvas, cx, avail_w, iy + sh_row_h, pal, u);
             iy += sh_row_h;
         };
 
         nisaba::Rect dummy_tog{};
-        draw_shader_row("Per-window shader",       cfg_.effects.window_shader, true,  cfg_.effects.window_shader_enabled, "tog:sh:win",   rect_tog_window_shader_, rect_pick_window_shader_, true);
-        draw_shader_row("Screen post-processing",  cfg_.effects.screen_shader, true,  cfg_.effects.screen_shader_enabled, "tog:sh:scr",   rect_tog_screen_shader_, rect_pick_screen_shader_, true);
-        draw_shader_row("Window open animation",   cfg_.effects.open_shader,   true,  cfg_.effects.open_shader_enabled,   "tog:sh:open",  rect_tog_open_shader_,   rect_pick_open_shader_,   true);
-        draw_shader_row("Window close animation",  cfg_.effects.close_shader,  true,  cfg_.effects.close_shader_enabled,  "tog:sh:close", rect_tog_close_shader_,  rect_pick_close_shader_,  true);
-        draw_shader_row("Custom border shader",    cfg_.border.custom_shader,  false, false,                              "",             dummy_tog,               rect_pick_border_shader_, false);
+        draw_shader_row(i18n::tr("effects.per_window_shader"),    cfg_.effects.window_shader, true,  cfg_.effects.window_shader_enabled, "tog:sh:win",   rect_tog_window_shader_, rect_pick_window_shader_, true);
+        draw_shader_row(i18n::tr("effects.screen_post_shader"),   cfg_.effects.screen_shader, true,  cfg_.effects.screen_shader_enabled, "tog:sh:scr",   rect_tog_screen_shader_, rect_pick_screen_shader_, true);
+        draw_shader_row(i18n::tr("effects.open_anim_shader"),     cfg_.effects.open_shader,   true,  cfg_.effects.open_shader_enabled,   "tog:sh:open",  rect_tog_open_shader_,   rect_pick_open_shader_,   true);
+        draw_shader_row(i18n::tr("effects.close_anim_shader"),    cfg_.effects.close_shader,  true,  cfg_.effects.close_shader_enabled,  "tog:sh:close", rect_tog_close_shader_,  rect_pick_close_shader_,  true);
+        draw_shader_row(i18n::tr("effects.custom_border_shader"), cfg_.border.custom_shader,  false, false,                              "",             dummy_tog,               rect_pick_border_shader_, false);
         cy += 5.0f * sh_row_h + 24.0f * u;
     }
 

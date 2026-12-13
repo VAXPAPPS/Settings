@@ -37,6 +37,8 @@ private:
     std::string bar_style_{"frame"};
     std::string theme_mode_{"dark"};
     std::string launcher_style_{"fullscreen_classic"};
+    std::string lock_style_{"classic_glass"};
+    std::string wallpaper_style_{"classic_drawer"};
     int launcher_category_{0};
     bool launcher_category_synced_{false};
 
@@ -55,6 +57,7 @@ private:
     bool audio_visualizer_{true};
     bool slideshow_enabled_{false};
     int slideshow_interval_min_{15};
+    std::string wallpaper_transition_{"random"};
     int max_visible_notifications_{6};
 
     std::function<void(const std::string&)> on_theme_changed_{nullptr};
@@ -73,6 +76,8 @@ private:
     std::vector<std::pair<nisaba::Rect, std::string>> rects_theme_;
     std::vector<std::pair<nisaba::Rect, int>> rects_launcher_cats_;
     std::vector<std::pair<nisaba::Rect, std::string>> rects_launcher_styles_;
+    std::vector<std::pair<nisaba::Rect, std::string>> rects_lock_styles_;
+    std::vector<std::pair<nisaba::Rect, std::string>> rects_wallpaper_styles_;
     nisaba::Rect rects_sliders_[9]{};
     nisaba::Rect rect_reset_opacity_{};
 
@@ -85,6 +90,7 @@ private:
     nisaba::Rect rect_visualizer_{};
     nisaba::Rect rect_slideshow_toggle_{};
     std::vector<std::pair<nisaba::Rect, int>> rects_slideshow_intervals_;
+    std::vector<std::pair<nisaba::Rect, std::string>> rects_wp_transitions_;
     std::vector<std::pair<nisaba::Rect, int>> rects_notif_max_;
 };
 

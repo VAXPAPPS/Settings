@@ -2,6 +2,7 @@
 /// @brief Sovereign D-Bus Global Menu exporter for Obsidian Settings (com.canonical.dbusmenu).
 
 #include "settings/global_menu_exporter.hpp"
+#include "settings/i18n.hpp"
 
 #include <dbus/dbus.h>
 
@@ -125,53 +126,53 @@ MenuNode build_menu_tree(const GlobalMenuState& st) {
     const bool is_dark  = (!is_light && !is_live);
 
     // 1. Settings
-    root.children.push_back(make_sub(1, "Settings", {
-        make_action(101, "Search Settings", K::FocusSearch, {"Control", "F"}),
-        make_action(102, "Clear Search",    K::ClearSearch, {}, st.has_search_query),
+    root.children.push_back(make_sub(1, i18n::tr("menu.settings"), {
+        make_action(101, i18n::tr("menu.search_settings"), K::FocusSearch, {"Control", "F"}),
+        make_action(102, i18n::tr("menu.clear_search"),    K::ClearSearch, {}, st.has_search_query),
         make_sep(190),
-        make_action(103, "Theme: Dark",     K::SetThemeDark,  {}, true, true, is_dark),
-        make_action(104, "Theme: Live",     K::SetThemeLive,  {}, true, true, is_live),
-        make_action(105, "Theme: Light",    K::SetThemeLight, {}, true, true, is_light),
+        make_action(103, i18n::tr("menu.theme_dark"),      K::SetThemeDark,  {}, true, true, is_dark),
+        make_action(104, i18n::tr("menu.theme_live"),      K::SetThemeLive,  {}, true, true, is_live),
+        make_action(105, i18n::tr("menu.theme_light"),     K::SetThemeLight, {}, true, true, is_light),
         make_sep(191),
-        make_section(106, "Users & Accounts", S::Accounts, st.current_section),
-        make_section(107, "About System",     S::System,   st.current_section),
+        make_section(106, i18n::tr("menu.users_accounts"), S::Accounts, st.current_section),
+        make_section(107, i18n::tr("menu.about_system"),   S::System,   st.current_section),
         make_sep(192),
-        make_action(108, "Quit",            K::QuitApp, {"Control", "Q"}),
+        make_action(108, i18n::tr("menu.quit"),            K::QuitApp, {"Control", "Q"}),
     }));
 
     // 2. Navigate
-    root.children.push_back(make_sub(2, "Navigate", {
-        make_action(201, "Back",            K::GoBack,    {"Alt", "Left"},  st.can_go_back),
-        make_action(202, "Forward",         K::GoForward, {"Alt", "Right"}, st.can_go_forward),
+    root.children.push_back(make_sub(2, i18n::tr("menu.navigate"), {
+        make_action(201, i18n::tr("menu.back"),            K::GoBack,    {"Alt", "Left"},  st.can_go_back),
+        make_action(202, i18n::tr("menu.forward"),         K::GoForward, {"Alt", "Right"}, st.can_go_forward),
         make_sep(290),
-        make_section(203, "Wi-Fi",          S::Wifi,      st.current_section),
-        make_section(204, "Bluetooth",      S::Bluetooth, st.current_section),
-        make_section(205, "Ethernet",       S::Ethernet,  st.current_section),
-        make_section(206, "Network",        S::Network,   st.current_section),
+        make_section(203, i18n::tr("nav.wifi"),            S::Wifi,      st.current_section),
+        make_section(204, i18n::tr("nav.bluetooth"),       S::Bluetooth, st.current_section),
+        make_section(205, i18n::tr("nav.ethernet"),        S::Ethernet,  st.current_section),
+        make_section(206, i18n::tr("nav.network"),         S::Network,   st.current_section),
         make_sep(291),
-        make_section(207, "Appearance",     S::Obsidian,  st.current_section),
-        make_section(208, "Windows",        S::Windows,   st.current_section),
-        make_section(209, "Effects",        S::Effects,   st.current_section),
-        make_section(210, "Capture",        S::Capture,   st.current_section),
+        make_section(207, i18n::tr("nav.appearance"),      S::Obsidian,  st.current_section),
+        make_section(208, i18n::tr("nav.windows"),         S::Windows,   st.current_section),
+        make_section(209, i18n::tr("nav.effects"),         S::Effects,   st.current_section),
+        make_section(210, i18n::tr("nav.capture"),         S::Capture,   st.current_section),
     }));
 
     // 3. Hardware
-    root.children.push_back(make_sub(3, "Hardware", {
-        make_section(301, "Display",        S::Display,   st.current_section),
-        make_section(302, "Sound",          S::Sound,     st.current_section),
-        make_section(303, "Keyboard",       S::Keyboard,  st.current_section),
-        make_section(304, "Shortcuts",      S::Shortcuts, st.current_section),
-        make_section(305, "Mouse",          S::Mouse,     st.current_section),
-        make_section(306, "Power",          S::Power,     st.current_section),
+    root.children.push_back(make_sub(3, i18n::tr("menu.hardware"), {
+        make_section(301, i18n::tr("nav.display"),         S::Display,   st.current_section),
+        make_section(302, i18n::tr("nav.sound"),           S::Sound,     st.current_section),
+        make_section(303, i18n::tr("nav.keyboard"),        S::Keyboard,  st.current_section),
+        make_section(304, i18n::tr("nav.shortcuts"),       S::Shortcuts, st.current_section),
+        make_section(305, i18n::tr("nav.mouse"),           S::Mouse,     st.current_section),
+        make_section(306, i18n::tr("nav.power"),           S::Power,     st.current_section),
     }));
 
     // 4. System
-    root.children.push_back(make_sub(4, "System", {
-        make_section(401, "Date & Region",   S::SystemPrefs,    st.current_section),
-        make_section(402, "Default Apps",    S::DefaultApps,    st.current_section),
-        make_section(403, "Startup Apps",    S::StartupApps,    st.current_section),
-        make_section(404, "Software Update", S::SoftwareUpdate, st.current_section),
-        make_section(405, "About",           S::System,         st.current_section),
+    root.children.push_back(make_sub(4, i18n::tr("menu.system"), {
+        make_section(401, i18n::tr("nav.date_region"),     S::SystemPrefs,    st.current_section),
+        make_section(402, i18n::tr("nav.default_apps"),    S::DefaultApps,    st.current_section),
+        make_section(403, i18n::tr("nav.startup_apps"),    S::StartupApps,    st.current_section),
+        make_section(404, i18n::tr("nav.software_update"), S::SoftwareUpdate, st.current_section),
+        make_section(405, i18n::tr("nav.about"),           S::System,         st.current_section),
     }));
 
     return root;
@@ -496,8 +497,11 @@ void GlobalMenuExporter::stop() {
 }
 
 void GlobalMenuExporter::sync_state(const GlobalMenuState& state) {
+    const std::string locale_sig = i18n::tr("menu.settings") + "|" + i18n::tr("menu.navigate");
     std::lock_guard<std::mutex> lk(state_mu_);
-    if (state_ == state) return;
+    static std::string last_locale_sig;
+    if (state_ == state && last_locale_sig == locale_sig) return;
+    last_locale_sig = locale_sig;
     state_ = state;
     ++revision_;
     layout_dirty_.store(true, std::memory_order_release);

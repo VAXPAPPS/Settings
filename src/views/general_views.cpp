@@ -1,4 +1,5 @@
 #include "settings/views/general_views.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "nisaba/canvas/paint.hpp"
 
@@ -79,9 +80,9 @@ std::string shell_escape_single(const std::string& s) {
     return out;
 }
 
-const std::array<const char*, DefaultAppsView::kKindCount> kKindTitles = {
-    "Web browser", "Email client", "Text editor", "Music player",
-    "Video player", "Image viewer", "Terminal"
+const std::array<const char*, DefaultAppsView::kKindCount> kKindKeys = {
+    "general.web_browser", "general.email_client", "general.text_editor", "general.music_player",
+    "general.video_player", "general.image_viewer", "general.terminal"
 };
 
 const std::array<const char*, DefaultAppsView::kKindCount> kKindQueryMimes = {
@@ -257,13 +258,13 @@ void DefaultAppsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
 
     for (int k = 0; k < kKindCount; ++k) {
         float ry = cy + static_cast<float>(k) * row_h;
-        std::string val = loading_.load() ? "Loading..." : "None";
+        std::string val = loading_.load() ? i18n::tr("common.loading") : i18n::tr("common.none");
         if (!snap_apps[k].empty()) {
             int idx = std::clamp(snap_defs[k], 0, static_cast<int>(snap_apps[k].size()) - 1);
             val = snap_apps[k][idx].name;
         }
         trigger_rects_[k] = vaxp::draw_inline_dropdown_row(
-            canvas, cx, avail_w, ry, row_h, kKindTitles[k], val,
+            canvas, cx, avail_w, ry, row_h, i18n::tr(kKindKeys[k]), val,
             open_kind_ == k, eff_mx, eff_my, pal, u, k + 1 < kKindCount);
     }
 
@@ -462,8 +463,8 @@ void SoftwareUpdateView::check_updates_async(bool refresh_remote) {
         std::lock_guard<std::mutex> lock(data_mutex_);
         error_text_.clear();
         detail_text_ = refresh_remote
-            ? "Connecting to repositories…"
-            : "Checking local package cache…";
+            ? i18n::tr("general.upd_connecting")
+            : i18n::tr("general.upd_cache");
     }
 
     std::thread([this, refresh_remote]() {
@@ -554,11 +555,11 @@ void SoftwareUpdateView::check_updates_async(bool refresh_remote) {
             error_text_ = err_msg;
             std::string ts = current_hhmm();
             if (!err_msg.empty()) {
-                detail_text_ = "Check failed via " + mgr + " at " + ts;
+                detail_text_ = i18n::tr_fmt("general.upd_check_failed", {mgr, ts});
             } else if (packages_.empty()) {
-                detail_text_ = "Last checked at " + ts + " via " + mgr;
+                detail_text_ = i18n::tr_fmt("general.upd_last_checked", {ts, mgr});
             } else {
-                detail_text_ = "Checked at " + ts + " via " + mgr + " — ready to install";
+                detail_text_ = i18n::tr_fmt("general.upd_ready", {ts, mgr});
             }
         }
         progress_pct_.store(-1);
@@ -575,7 +576,7 @@ void SoftwareUpdateView::install_updates_async() {
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
         error_text_.clear();
-        detail_text_ = "Waiting for Polkit authentication…";
+        detail_text_ = i18n::tr("general.upd_waiting_polkit");
     }
 
     std::thread([this]() {
@@ -608,7 +609,7 @@ void SoftwareUpdateView::install_updates_async() {
                     } else if (line.find("Error executing command as another user") != std::string::npos ||
                                line.find("dismissed") != std::string::npos ||
                                line.find("Not authorized") != std::string::npos) {
-                        err_msg = "Authentication was cancelled or denied.";
+                        err_msg = i18n::tr("general.upd_auth_denied");
                     }
                 }
                 int rc = pclose(pipe);
@@ -616,16 +617,16 @@ void SoftwareUpdateView::install_updates_async() {
                 ok = (code == 0 || code == 5);
                 if (!ok && err_msg.empty()) {
                     err_msg = (code == 126 || code == 127)
-                        ? "Authentication was cancelled or denied."
-                        : ("Update failed (exit code " + std::to_string(code) + ").");
+                        ? i18n::tr("general.upd_auth_denied")
+                        : i18n::tr_fmt("general.upd_failed_code", {std::to_string(code)});
                 }
             } else {
-                err_msg = "Failed to launch Polkit updater.";
+                err_msg = i18n::tr("general.upd_polkit_err");
             }
         } else if (command_exists("apt-get") && command_exists("pkexec")) {
             int rc = std::system("pkexec env DEBIAN_FRONTEND=noninteractive apt-get upgrade -y >/dev/null 2>&1");
             ok = (rc == 0);
-            if (!ok) err_msg = "Authentication cancelled or upgrade failed.";
+            if (!ok) err_msg = i18n::tr("general.upd_auth_or_fail");
         }
 
         progress_pct_.store(-1);
@@ -636,7 +637,7 @@ void SoftwareUpdateView::install_updates_async() {
         } else {
             std::lock_guard<std::mutex> lock(data_mutex_);
             error_text_ = err_msg;
-            detail_text_ = "Update did not complete";
+            detail_text_ = i18n::tr("general.upd_incomplete");
         }
     }).detach();
 }
@@ -661,6 +662,7 @@ void SoftwareUpdateView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
     const int raw_pct = progress_pct_.load();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -676,40 +678,62 @@ void SoftwareUpdateView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
         std::string status_title;
         if (is_installing) {
             status_title = (raw_pct >= 0)
-                ? ("Installing updates… " + std::to_string(raw_pct) + "%")
-                : "Installing updates…";
+                ? i18n::tr_fmt("general.upd_installing_pct", {std::to_string(raw_pct)})
+                : i18n::tr("general.upd_installing");
         } else if (is_checking) {
             status_title = (raw_pct >= 0)
-                ? ("Checking for updates… " + std::to_string(raw_pct) + "%")
-                : "Checking for updates…";
+                ? i18n::tr_fmt("general.upd_checking_pct", {std::to_string(raw_pct)})
+                : i18n::tr("general.upd_checking");
         } else if (snap_pkgs.empty()) {
-            status_title = "Your system is up to date";
+            status_title = i18n::tr("general.upd_up_to_date");
         } else {
-            status_title = std::to_string(snap_pkgs.size()) +
-                           (snap_pkgs.size() == 1 ? " update available" : " updates available");
+            status_title = (snap_pkgs.size() == 1)
+                ? i18n::tr_fmt("general.upd_one_avail", {std::to_string(snap_pkgs.size())})
+                : i18n::tr_fmt("general.upd_many_avail", {std::to_string(snap_pkgs.size())});
         }
 
-        canvas.draw_text(cx + 16.0f * u, cy + 27.0f * u, status_title, nisaba::Paint(pal.ink), 13.8f * u, "sans");
-        canvas.draw_text(cx + 16.0f * u, cy + 46.0f * u, detail, nisaba::Paint(pal.faint), 11.6f * u, "sans");
+        if (rtl) {
+            float stw = i18n::utf8_text_width(status_title, 13.8f * u);
+            float dtw = i18n::utf8_text_width(detail, 11.6f * u);
+            canvas.draw_text(cx + avail_w - 16.0f * u - stw, cy + 27.0f * u, status_title, nisaba::Paint(pal.ink), 13.8f * u, "sans");
+            canvas.draw_text(cx + avail_w - 16.0f * u - dtw, cy + 46.0f * u, detail, nisaba::Paint(pal.faint), 11.6f * u, "sans");
+        } else {
+            canvas.draw_text(cx + 16.0f * u, cy + 27.0f * u, status_title, nisaba::Paint(pal.ink), 13.8f * u, "sans");
+            canvas.draw_text(cx + 16.0f * u, cy + 46.0f * u, detail, nisaba::Paint(pal.faint), 11.6f * u, "sans");
+        }
 
         const float bh = 30.0f * u;
         const float btn_y = cy + 18.0f * u;
-        float right_x = cx + avail_w - 16.0f * u;
+        const std::string upd_lbl = i18n::tr("general.btn_update_now");
+        const std::string chk_lbl = is_installing ? i18n::tr("general.btn_installing")
+                                                  : (is_checking ? i18n::tr("general.btn_checking")
+                                                                 : i18n::tr("general.btn_check"));
+        const float iw = std::max(104.0f * u, i18n::utf8_text_width(upd_lbl, 12.2f * u) + 24.0f * u);
+        const float bw = std::max(88.0f * u, i18n::utf8_text_width(chk_lbl, 12.2f * u) + 24.0f * u);
 
-        if (!busy && !snap_pkgs.empty()) {
-            const float iw = 104.0f * u;
-            rect_install_btn_ = *nisaba::Rect::from_xywh(right_x - iw, btn_y, iw, bh);
-            vaxp::draw_button(canvas, rect_install_btn_, "Update Now",
-                               rect_contains(rect_install_btn_, mouse_x_, mouse_y_), true, pal, u);
-            right_x = rect_install_btn_.left() - 8.0f * u;
+        if (rtl) {
+            float left_x = cx + 16.0f * u;
+            if (!busy && !snap_pkgs.empty()) {
+                rect_install_btn_ = *nisaba::Rect::from_xywh(left_x, btn_y, iw, bh);
+                vaxp::draw_button(canvas, rect_install_btn_, upd_lbl,
+                                   rect_contains(rect_install_btn_, mouse_x_, mouse_y_), true, pal, u);
+                left_x = rect_install_btn_.right() + 8.0f * u;
+            }
+            rect_check_btn_ = *nisaba::Rect::from_xywh(left_x, btn_y, bw, bh);
+            bool hov = !busy && rect_contains(rect_check_btn_, mouse_x_, mouse_y_);
+            vaxp::draw_button(canvas, rect_check_btn_, chk_lbl, hov, false, pal, u);
+        } else {
+            float right_x = cx + avail_w - 16.0f * u;
+            if (!busy && !snap_pkgs.empty()) {
+                rect_install_btn_ = *nisaba::Rect::from_xywh(right_x - iw, btn_y, iw, bh);
+                vaxp::draw_button(canvas, rect_install_btn_, upd_lbl,
+                                   rect_contains(rect_install_btn_, mouse_x_, mouse_y_), true, pal, u);
+                right_x = rect_install_btn_.left() - 8.0f * u;
+            }
+            rect_check_btn_ = *nisaba::Rect::from_xywh(right_x - bw, btn_y, bw, bh);
+            bool hov = !busy && rect_contains(rect_check_btn_, mouse_x_, mouse_y_);
+            vaxp::draw_button(canvas, rect_check_btn_, chk_lbl, hov, false, pal, u);
         }
-
-        const float bw = 88.0f * u;
-        rect_check_btn_ = *nisaba::Rect::from_xywh(right_x - bw, btn_y, bw, bh);
-        bool hov = !busy && rect_contains(rect_check_btn_, mouse_x_, mouse_y_);
-        vaxp::draw_button(canvas, rect_check_btn_,
-                           is_installing ? "Installing" : (is_checking ? "Checking" : "Check"),
-                           hov, false, pal, u);
 
         float sub_y = cy + 62.0f * u;
         if (busy) {
@@ -720,7 +744,8 @@ void SoftwareUpdateView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
                                    ph * 0.5f, ph * 0.5f, nisaba::Paint(vaxp::slider_track(pal)));
             if (raw_pct >= 0) {
                 float fw = std::max(ph, pw * std::clamp(smooth_progress_, 0.0f, 1.0f));
-                canvas.fill_round_rect(*nisaba::Rect::from_xywh(px, sub_y, fw, ph),
+                float fx = rtl ? (px + pw - fw) : px;
+                canvas.fill_round_rect(*nisaba::Rect::from_xywh(fx, sub_y, fw, ph),
                                        ph * 0.5f, ph * 0.5f, nisaba::Paint(pal.mint));
             } else {
                 // Smooth indeterminate gliding bar
@@ -735,7 +760,10 @@ void SoftwareUpdateView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
 
         if (!err_txt.empty()) {
             std::string shown_err = err_txt.size() > 74 ? (err_txt.substr(0, 72) + "…") : err_txt;
-            canvas.draw_text(cx + 16.0f * u, sub_y + 4.0f * u, shown_err, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+            float ex = rtl
+                ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(shown_err, 11.4f * u))
+                : (cx + 16.0f * u);
+            canvas.draw_text(ex, sub_y + 4.0f * u, shown_err, nisaba::Paint(pal.alert), 11.4f * u, "sans");
         }
 
         cy += card_h + 24.0f * u;
@@ -743,38 +771,69 @@ void SoftwareUpdateView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
 
     // Card 2: Available Packages List (real packages from PackageKit / APT)
     if (!snap_pkgs.empty()) {
-        cy += vaxp::draw_section_header(canvas, cx, cy, "Available Updates", pal, u);
+        cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("general.avail_updates"), pal, u, avail_w);
         const float row_h = 52.0f * u;
         const size_t n = std::min<size_t>(snap_pkgs.size(), 80);
         const float list_h = static_cast<float>(n) * row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, list_h), pal, u);
+
+        const std::string sec_lbl = i18n::tr("general.security");
+        const float sec_tw = i18n::utf8_text_width(sec_lbl, 10.2f * u);
+        const float sec_bw = std::max(58.0f * u, sec_tw + 16.0f * u);
 
         for (size_t i = 0; i < n; ++i) {
             const auto& pkg = snap_pkgs[i];
             float ry = cy + static_cast<float>(i) * row_h;
             if (ry + row_h < content_rect.top() - 40.0f || ry > content_rect.bottom() + 40.0f) continue;
 
-            canvas.draw_text(cx + 16.0f * u, ry + 22.0f * u, pkg.name, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            float nw = i18n::utf8_text_width(pkg.name, 13.0f * u);
+            if (rtl) {
+                float nx = cx + avail_w - 16.0f * u - nw;
+                canvas.draw_text(nx, ry + 22.0f * u, pkg.name, nisaba::Paint(pal.ink), 13.0f * u, "sans");
 
-            if (pkg.is_security) {
-                float bx = cx + 16.0f * u + static_cast<float>(pkg.name.size()) * 7.2f * u + 8.0f * u;
-                auto badge_r = *nisaba::Rect::from_xywh(bx, ry + 10.0f * u, 58.0f * u, 16.0f * u);
-                auto ac = pal.alert.to_color_u8();
-                canvas.fill_round_rect(badge_r, 8.0f * u, 8.0f * u,
-                                       nisaba::Paint(nisaba::Color::from_rgba8(ac.r, ac.g, ac.b, 36)));
-                canvas.draw_text(bx + 8.0f * u, ry + 21.0f * u, "Security", nisaba::Paint(pal.alert), 10.2f * u, "sans");
-            }
+                if (pkg.is_security) {
+                    float bx = nx - 8.0f * u - sec_bw;
+                    auto badge_r = *nisaba::Rect::from_xywh(bx, ry + 10.0f * u, sec_bw, 16.0f * u);
+                    auto ac = pal.alert.to_color_u8();
+                    canvas.fill_round_rect(badge_r, 8.0f * u, 8.0f * u,
+                                           nisaba::Paint(nisaba::Color::from_rgba8(ac.r, ac.g, ac.b, 36)));
+                    canvas.draw_text(bx + (sec_bw - sec_tw) * 0.5f, ry + 21.0f * u, sec_lbl, nisaba::Paint(pal.alert), 10.2f * u, "sans");
+                }
 
-            if (!pkg.summary.empty()) {
-                std::string sum = pkg.summary.size() > 54 ? (pkg.summary.substr(0, 52) + "…") : pkg.summary;
-                canvas.draw_text(cx + 16.0f * u, ry + 39.5f * u, sum, nisaba::Paint(pal.faint), 11.2f * u, "sans");
-            }
+                if (!pkg.summary.empty()) {
+                    std::string sum = pkg.summary.size() > 54 ? (pkg.summary.substr(0, 52) + "…") : pkg.summary;
+                    float sum_w = i18n::utf8_text_width(sum, 11.2f * u);
+                    canvas.draw_text(cx + avail_w - 16.0f * u - sum_w, ry + 39.5f * u, sum, nisaba::Paint(pal.faint), 11.2f * u, "sans");
+                }
 
-            if (!pkg.version.empty()) {
-                std::string v = pkg.version.size() > 26 ? (pkg.version.substr(0, 24) + "…") : pkg.version;
-                float vw = static_cast<float>(v.size()) * 6.2f * u;
-                canvas.draw_text(cx + avail_w - 16.0f * u - vw, ry + row_h * 0.5f + 4.5f * u,
-                                 v, nisaba::Paint(pal.faint), 11.8f * u, "sans");
+                if (!pkg.version.empty()) {
+                    std::string v = pkg.version.size() > 26 ? (pkg.version.substr(0, 24) + "…") : pkg.version;
+                    canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u,
+                                     v, nisaba::Paint(pal.faint), 11.8f * u, "sans");
+                }
+            } else {
+                canvas.draw_text(cx + 16.0f * u, ry + 22.0f * u, pkg.name, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+
+                if (pkg.is_security) {
+                    float bx = cx + 16.0f * u + nw + 8.0f * u;
+                    auto badge_r = *nisaba::Rect::from_xywh(bx, ry + 10.0f * u, sec_bw, 16.0f * u);
+                    auto ac = pal.alert.to_color_u8();
+                    canvas.fill_round_rect(badge_r, 8.0f * u, 8.0f * u,
+                                           nisaba::Paint(nisaba::Color::from_rgba8(ac.r, ac.g, ac.b, 36)));
+                    canvas.draw_text(bx + (sec_bw - sec_tw) * 0.5f, ry + 21.0f * u, sec_lbl, nisaba::Paint(pal.alert), 10.2f * u, "sans");
+                }
+
+                if (!pkg.summary.empty()) {
+                    std::string sum = pkg.summary.size() > 54 ? (pkg.summary.substr(0, 52) + "…") : pkg.summary;
+                    canvas.draw_text(cx + 16.0f * u, ry + 39.5f * u, sum, nisaba::Paint(pal.faint), 11.2f * u, "sans");
+                }
+
+                if (!pkg.version.empty()) {
+                    std::string v = pkg.version.size() > 26 ? (pkg.version.substr(0, 24) + "…") : pkg.version;
+                    float vw = i18n::utf8_text_width(v, 11.8f * u);
+                    canvas.draw_text(cx + avail_w - 16.0f * u - vw, ry + row_h * 0.5f + 4.5f * u,
+                                     v, nisaba::Paint(pal.faint), 11.8f * u, "sans");
+                }
             }
 
             if (i + 1 < n) vaxp::draw_row_divider(canvas, cx, avail_w, ry + row_h, pal, u);

@@ -1,4 +1,5 @@
 #include "settings/views/network_views.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/vector_icons.hpp"
 #include "nisaba/canvas/paint.hpp"
@@ -93,6 +94,7 @@ void NetworkView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     nav_hits_.clear();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -105,15 +107,15 @@ void NetworkView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h * 3.0f), pal, u);
 
     struct NetRow {
-        const char* title;
+        std::string title;
         SectionId target;
         nisaba::Color color;
         int icon_id;
     };
     const NetRow rows[3] = {
-        {"VPN",     SectionId::NetworkVpn,     nisaba::Color::from_rgba8(0x48, 0x48, 0x4C, 255), 0},
-        {"Proxy",   SectionId::NetworkProxy,   nisaba::Color::from_rgba8(0x00, 0x67, 0xFF, 255), 1},
-        {"Hotspot", SectionId::NetworkHotspot, nisaba::Color::from_rgba8(0x2E, 0xBC, 0x6B, 255), 2},
+        {i18n::tr("network.vpn"),     SectionId::NetworkVpn,     nisaba::Color::from_rgba8(0x48, 0x48, 0x4C, 255), 0},
+        {i18n::tr("network.proxy"),   SectionId::NetworkProxy,   nisaba::Color::from_rgba8(0x00, 0x67, 0xFF, 255), 1},
+        {i18n::tr("network.hotspot"), SectionId::NetworkHotspot, nisaba::Color::from_rgba8(0x2E, 0xBC, 0x6B, 255), 2},
     };
 
     for (int i = 0; i < 3; ++i) {
@@ -123,7 +125,7 @@ void NetworkView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
             mouse_x_, mouse_y_, pal, u, i < 2);
         nav_hits_.emplace_back(hit, rows[i].target);
 
-        float bx = cx + 16.0f * u;
+        float bx = rtl ? (cx + avail_w - 16.0f * u - icon_sz) : (cx + 16.0f * u);
         float by = ry + (row_h - icon_sz) * 0.5f;
         vaxp::draw_icon_badge(canvas, bx, by, icon_sz, rows[i].color, u);
 
@@ -192,7 +194,7 @@ void NetworkVpnView::refresh_async() {
                     if (type == "vpn" || type == "wireguard") {
                         VpnEntry e;
                         e.name = parts[0];
-                        e.type = (type == "wireguard") ? "WireGuard" : "VPN";
+                        e.type = (type == "wireguard") ? "wireguard" : "vpn";
                         e.uuid = parts[2];
                         e.active = (parts[3] == "yes");
                         list.push_back(std::move(e));
@@ -218,8 +220,8 @@ void NetworkVpnView::toggle_vpn_async(const std::string& uuid, bool enable) {
         {
             std::lock_guard<std::mutex> lock(data_mutex_);
             status_error_ = (rc != 0);
-            status_msg_ = (rc == 0) ? (enable ? "VPN connected" : "VPN disconnected")
-                                    : (out.empty() ? "Could not change VPN state" : out);
+            status_msg_ = (rc == 0) ? (enable ? i18n::tr("network.vpn_connected") : i18n::tr("network.vpn_disconnected"))
+                                    : (out.empty() ? i18n::tr("network.vpn_toggle_err") : out);
         }
         busy_.store(false);
         refresh_async();
@@ -241,6 +243,7 @@ void NetworkVpnView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& 
     }
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -255,27 +258,41 @@ void NetworkVpnView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& 
 
     float ry = cy;
     if (snap.empty()) {
-        canvas.draw_text(cx + 16.0f * u, ry + act_row_h * 0.5f + 4.5f * u,
-                         "No VPN connections configured", nisaba::Paint(pal.muted), 13.0f * u, "sans");
+        const std::string empty_lbl = i18n::tr("network.no_vpn");
+        float ex = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(empty_lbl, 13.0f * u))
+                       : (cx + 16.0f * u);
+        canvas.draw_text(ex, ry + act_row_h * 0.5f + 4.5f * u,
+                         empty_lbl, nisaba::Paint(pal.muted), 13.0f * u, "sans");
         ry += act_row_h;
     } else {
+        const std::string lbl_wg = i18n::tr("network.wireguard");
+        const std::string lbl_vpn = i18n::tr("network.vpn");
+        const std::string lbl_conn = i18n::tr("common.connected");
         for (size_t i = 0; i < snap.size(); ++i) {
             const auto& v = snap[i];
             float mid_y = ry + vpn_row_h * 0.5f;
-            VectorIcons::draw_vpn_shield(canvas, cx + 26.0f * u, mid_y, 8.2f * u, v.active ? pal.mint : pal.faint);
-            canvas.draw_text(cx + 46.0f * u, ry + 24.0f * u, v.name, nisaba::Paint(pal.ink), 13.0f * u, "sans");
-            canvas.draw_text(cx + 46.0f * u, ry + 41.0f * u,
-                             v.active ? (v.type + "  •  Connected") : v.type,
+            float sh_x = rtl ? (cx + avail_w - 26.0f * u) : (cx + 26.0f * u);
+            VectorIcons::draw_vpn_shield(canvas, sh_x, mid_y, 8.2f * u, v.active ? pal.mint : pal.faint);
+
+            const std::string& type_lbl = (v.type == "wireguard") ? lbl_wg : lbl_vpn;
+            std::string sub_str = v.active ? (type_lbl + "  •  " + lbl_conn) : type_lbl;
+            float name_x = rtl ? (cx + avail_w - 46.0f * u - i18n::utf8_text_width(v.name, 13.0f * u))
+                               : (cx + 46.0f * u);
+            float sub_x = rtl ? (cx + avail_w - 46.0f * u - i18n::utf8_text_width(sub_str, 11.4f * u))
+                              : (cx + 46.0f * u);
+            canvas.draw_text(name_x, ry + 24.0f * u, v.name, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            canvas.draw_text(sub_x, ry + 41.0f * u, sub_str,
                              nisaba::Paint(v.active ? pal.mint : pal.faint), 11.4f * u, "sans");
 
             float tw = 38.0f * u, th = 20.0f * u;
-            auto tr = *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - tw, mid_y - th * 0.5f, tw, th);
+            float sx = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - tw);
+            auto tr = *nisaba::Rect::from_xywh(sx, mid_y - th * 0.5f, tw, th);
             vaxp::draw_switch(canvas, tr.left(), tr.top(), v.active, pal, u, "sw:vpn:" + v.uuid);
             vpn_hits_.push_back({tr, v.uuid, v.active});
 
             ry += vpn_row_h;
             if (i + 1 < snap.size()) {
-                vaxp::draw_row_divider(canvas, cx, avail_w, ry, pal, u, 46.0f);
+                vaxp::draw_row_divider(canvas, cx, avail_w, ry, pal, u, rtl ? 16.0f : 46.0f);
             }
         }
     }
@@ -286,20 +303,21 @@ void NetworkVpnView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& 
         auto hr = *nisaba::Rect::from_xywh(cx + 4.0f * u, ry + 2.0f * u, avail_w - 8.0f * u, act_row_h - 4.0f * u);
         canvas.fill_round_rect(hr, 10.0f * u, 10.0f * u, nisaba::Paint(vaxp::hover_fill(pal)));
     }
-    canvas.draw_text(cx + 16.0f * u, ry + act_row_h * 0.5f + 4.5f * u,
-                     busy_.load() ? "Refreshing VPN connections..." : "Refresh VPN connections",
-                     nisaba::Paint(pal.mint), 13.0f * u, "sans");
+    const std::string ref_lbl = busy_.load() ? i18n::tr("network.refreshing_vpn") : i18n::tr("network.refresh_vpn");
+    float ref_x = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(ref_lbl, 13.0f * u))
+                      : (cx + 16.0f * u);
+    canvas.draw_text(ref_x, ry + act_row_h * 0.5f + 4.5f * u,
+                     ref_lbl, nisaba::Paint(pal.mint), 13.0f * u, "sans");
 
     cy += card_h;
     if (!status.empty()) {
-        canvas.draw_text(cx + 16.0f * u, cy + 17.0f * u, status,
+        float st_x = rtl ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(status, 11.4f * u))
+                         : (cx + 16.0f * u);
+        canvas.draw_text(st_x, cy + 17.0f * u, status,
                          nisaba::Paint(is_err ? pal.alert : pal.faint), 11.4f * u, "sans");
         cy += 24.0f * u;
     } else {
-        canvas.draw_text(cx + 16.0f * u, cy + 17.0f * u,
-                         "Manage OpenVPN and WireGuard connections configured in NetworkManager.",
-                         nisaba::Paint(pal.faint), 11.4f * u, "sans");
-        cy += 24.0f * u;
+        cy += vaxp::draw_footnote(canvas, cx, cy + 4.0f * u, i18n::tr("network.vpn_footnote"), pal, u, avail_w) + 2.0f * u;
     }
 
     const float total_h = (cy + scroll_y_) - start_y + 16.0f * u;
@@ -431,7 +449,7 @@ void NetworkProxyView::save_settings() {
         gset("org.gnome.system.proxy.socks", "port", sp);
     }).detach();
 
-    status_msg_ = "Proxy configuration saved";
+    status_msg_ = i18n::tr("network.proxy_saved");
 }
 
 std::string* NetworkProxyView::active_field_ptr() {
@@ -460,6 +478,7 @@ void NetworkProxyView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
     last_content_rect_ = content_rect;
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -472,10 +491,10 @@ void NetworkProxyView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
     {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h * 2.0f), pal, u);
         rect_radio_none_ = vaxp::draw_radio_row(
-            canvas, cx, avail_w, cy, row_h, "No proxy", !manual_mode_,
+            canvas, cx, avail_w, cy, row_h, i18n::tr("network.no_proxy"), !manual_mode_,
             mouse_x_, mouse_y_, pal, u, "radio:proxy:none", true);
         rect_radio_manual_ = vaxp::draw_radio_row(
-            canvas, cx, avail_w, cy + row_h, row_h, "Use manually specified proxy configuration", manual_mode_,
+            canvas, cx, avail_w, cy + row_h, row_h, i18n::tr("network.manual_proxy"), manual_mode_,
             mouse_x_, mouse_y_, pal, u, "radio:proxy:manual", false);
         cy += row_h * 2.0f + 16.0f * u;
     }
@@ -489,61 +508,71 @@ void NetworkProxyView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
         const float card_h = 16.0f * u + grid_row_h * 3.0f + chk_row_h + save_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
+        const std::string port_lbl = i18n::tr("network.port");
         const float lx = cx + 16.0f * u;
-        const float label_w = 96.0f * u;
-        const float port_lbl_w = 38.0f * u;
+        const float label_w = 104.0f * u;
+        const float port_lbl_w = std::max(38.0f * u, i18n::utf8_text_width(port_lbl, 12.5f * u) + 6.0f * u);
         const float port_w = 82.0f * u;
         const float gap = 10.0f * u;
-        const float host_x = lx + label_w;
-        const float port_x = cx + avail_w - 16.0f * u - port_w;
-        const float port_lbl_x = port_x - port_lbl_w - 6.0f * u;
-        const float host_w = std::max(100.0f * u, port_lbl_x - gap - host_x);
 
-        auto draw_server_row = [&](float ry, const char* lbl,
+        const float host_x = rtl ? (lx + port_w + 8.0f * u + port_lbl_w + gap) : (lx + label_w);
+        const float port_x = rtl ? lx : (cx + avail_w - 16.0f * u - port_w);
+        const float port_lbl_x = rtl ? (port_x + port_w + 8.0f * u) : (port_x - port_lbl_w - 6.0f * u);
+        const float host_right = rtl ? (cx + avail_w - 16.0f * u - label_w) : (port_lbl_x - gap);
+        const float host_w = std::max(100.0f * u, host_right - host_x);
+
+        auto draw_server_row = [&](float ry, const std::string& lbl,
                                    const std::string& host, const std::string& port,
                                    FieldId hf, FieldId pf, bool enabled,
                                    nisaba::Rect& out_hr, nisaba::Rect& out_pr) {
             float mid_y = ry + grid_row_h * 0.5f;
-            canvas.draw_text(lx, mid_y + 4.5f * u, lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            float lbl_x = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(lbl, 13.0f * u)) : lx;
+            canvas.draw_text(lbl_x, mid_y + 4.5f * u, lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
             out_hr = *nisaba::Rect::from_xywh(host_x, mid_y - field_h * 0.5f, host_w, field_h);
             vaxp::draw_text_field(canvas, out_hr, host, "127.0.0.1",
                                    focused_field_ == hf, enabled, caret_phase_, pal, u);
 
-            canvas.draw_text(port_lbl_x, mid_y + 4.5f * u, "Port", nisaba::Paint(pal.faint), 12.5f * u, "sans");
+            canvas.draw_text(port_lbl_x, mid_y + 4.5f * u, port_lbl, nisaba::Paint(pal.faint), 12.5f * u, "sans");
             out_pr = *nisaba::Rect::from_xywh(port_x, mid_y - field_h * 0.5f, port_w, field_h);
             vaxp::draw_text_field(canvas, out_pr, port, "8080",
                                    focused_field_ == pf, enabled, caret_phase_, pal, u);
         };
 
         float ry = cy + 8.0f * u;
-        draw_server_row(ry, "HTTP proxy", http_host_, http_port_,
+        draw_server_row(ry, i18n::tr("network.http_proxy"), http_host_, http_port_,
                         FieldId::HttpHost, FieldId::HttpPort, true, rect_http_host_, rect_http_port_);
         ry += grid_row_h;
 
+        float chk_x = rtl ? lx : host_x;
+        float chk_max_w = rtl ? (host_right - lx) : (avail_w - label_w - 32.0f * u);
         rect_same_ftp_ = vaxp::draw_checkbox_inline(
-            canvas, host_x, ry + chk_row_h * 0.5f, avail_w - label_w - 32.0f * u,
-            "Also use this proxy for FTP", same_for_ftp_, pal, u, "chk:proxy:ftp");
+            canvas, chk_x, ry + chk_row_h * 0.5f, chk_max_w,
+            i18n::tr("network.same_for_ftp"), same_for_ftp_, pal, u, "chk:proxy:ftp");
         ry += chk_row_h;
 
         const std::string& disp_ftp_host = same_for_ftp_ ? http_host_ : ftp_host_;
         const std::string& disp_ftp_port = same_for_ftp_ ? http_port_ : ftp_port_;
-        draw_server_row(ry, "FTP proxy", disp_ftp_host, disp_ftp_port,
+        draw_server_row(ry, i18n::tr("network.ftp_proxy"), disp_ftp_host, disp_ftp_port,
                         FieldId::FtpHost, FieldId::FtpPort, !same_for_ftp_, rect_ftp_host_, rect_ftp_port_);
         ry += grid_row_h;
 
-        draw_server_row(ry, "SOCKS proxy", socks_host_, socks_port_,
+        draw_server_row(ry, i18n::tr("network.socks_proxy"), socks_host_, socks_port_,
                         FieldId::SocksHost, FieldId::SocksPort, true, rect_socks_host_, rect_socks_port_);
         ry += grid_row_h + 8.0f * u;
 
         vaxp::draw_row_divider(canvas, cx, avail_w, ry, pal, u);
 
-        float bw = 88.0f * u, bh = 32.0f * u;
-        rect_save_btn_ = *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - bw, ry + (save_row_h - bh) * 0.5f, bw, bh);
-        vaxp::draw_button(canvas, rect_save_btn_, "Save",
+        const std::string save_lbl = i18n::tr("common.save");
+        float bw = std::max(88.0f * u, i18n::utf8_text_width(save_lbl, 12.2f * u) + 28.0f * u);
+        float bh = 32.0f * u;
+        float save_x = rtl ? lx : (cx + avail_w - 16.0f * u - bw);
+        rect_save_btn_ = *nisaba::Rect::from_xywh(save_x, ry + (save_row_h - bh) * 0.5f, bw, bh);
+        vaxp::draw_button(canvas, rect_save_btn_, save_lbl,
                            rect_contains(rect_save_btn_, mouse_x_, mouse_y_), true, pal, u);
 
         if (!status_msg_.empty()) {
-            canvas.draw_text(lx, ry + save_row_h * 0.5f + 4.5f * u, status_msg_,
+            float st_x = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(status_msg_, 12.0f * u)) : lx;
+            canvas.draw_text(st_x, ry + save_row_h * 0.5f + 4.5f * u, status_msg_,
                              nisaba::Paint(pal.mint), 12.0f * u, "sans");
         }
 
@@ -785,8 +814,8 @@ void NetworkHotspotView::set_hotspot_async(bool enable) {
             std::lock_guard<std::mutex> lock(data_mutex_);
             status_error_ = (rc != 0);
             status_msg_ = (rc == 0)
-                ? (enable ? ("Sharing Wi-Fi as \"" + cur_ssid + "\"") : "Wi-Fi hotspot stopped")
-                : (out.empty() ? "Could not toggle Wi-Fi hotspot" : out);
+                ? (enable ? i18n::tr_fmt("network.hotspot_sharing", {cur_ssid}) : i18n::tr("network.hotspot_stopped"))
+                : (out.empty() ? i18n::tr("network.hotspot_toggle_err") : out);
         }
         busy_.store(false);
         poll_state_async();
@@ -817,6 +846,7 @@ void NetworkHotspotView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
     const bool is_active = active_.load();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -830,13 +860,15 @@ void NetworkHotspotView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
     {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h), pal, u);
         rect_hotspot_switch_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, cy, row_h, "Wi-Fi hotspot", is_active, pal, u, false);
+            canvas, cx, avail_w, cy, row_h, i18n::tr("network.hotspot_title"), is_active, pal, u, false);
         cy += row_h;
 
         std::string note = !status.empty()
             ? status
-            : (is_active ? ("Active hotspot: " + ssid_) : "Share this computer's internet connection over Wi-Fi.");
-        canvas.draw_text(cx + 16.0f * u, cy + 17.0f * u, note,
+            : (is_active ? i18n::tr_fmt("network.hotspot_active", {ssid_}) : i18n::tr("network.hotspot_desc"));
+        float note_x = rtl ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(note, 11.4f * u))
+                           : (cx + 16.0f * u);
+        canvas.draw_text(note_x, cy + 17.0f * u, note,
                          nisaba::Paint(is_err ? pal.alert : pal.faint), 11.4f * u, "sans");
         cy += 38.0f * u;
     }
@@ -847,40 +879,58 @@ void NetworkHotspotView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Re
 
         const float field_w = 240.0f * u;
         const float field_h = 32.0f * u;
-        const float fx = cx + avail_w - 16.0f * u - field_w;
+        const float fx = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - field_w);
 
         // Row 1: Network name
-        canvas.draw_text(cx + 16.0f * u, cy + ctrl_row_h * 0.5f + 4.5f * u, "Network name",
+        const std::string name_lbl = i18n::tr("network.network_name");
+        float name_lx = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(name_lbl, 13.0f * u))
+                            : (cx + 16.0f * u);
+        canvas.draw_text(name_lx, cy + ctrl_row_h * 0.5f + 4.5f * u, name_lbl,
                          nisaba::Paint(pal.ink), 13.0f * u, "sans");
         rect_name_field_ = *nisaba::Rect::from_xywh(fx, cy + (ctrl_row_h - field_h) * 0.5f, field_w, field_h);
-        vaxp::draw_text_field(canvas, rect_name_field_, ssid_, "Hotspot name",
+        vaxp::draw_text_field(canvas, rect_name_field_, ssid_, i18n::tr("network.hotspot_name_ph"),
                                focused_field_ == FieldId::Name, !is_active, caret_phase_, pal, u);
 
         vaxp::draw_row_divider(canvas, cx, avail_w, cy + ctrl_row_h, pal, u);
 
         // Row 2: Password + Generate button
         float r2y = cy + ctrl_row_h;
-        canvas.draw_text(cx + 16.0f * u, r2y + ctrl_row_h * 0.5f + 4.5f * u, "Password",
+        const std::string pass_lbl = i18n::tr("network.password");
+        float pass_lx = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(pass_lbl, 13.0f * u))
+                            : (cx + 16.0f * u);
+        canvas.draw_text(pass_lx, r2y + ctrl_row_h * 0.5f + 4.5f * u, pass_lbl,
                          nisaba::Paint(pal.ink), 13.0f * u, "sans");
-        float gen_w = 78.0f * u;
-        float pass_w = field_w - gen_w - 8.0f * u;
-        rect_pass_field_ = *nisaba::Rect::from_xywh(fx, r2y + (ctrl_row_h - field_h) * 0.5f, pass_w, field_h);
-        vaxp::draw_text_field(canvas, rect_pass_field_, password_, "Min 8 chars",
+        const std::string gen_lbl = i18n::tr("network.generate");
+        float gen_w = std::max(78.0f * u, i18n::utf8_text_width(gen_lbl, 12.2f * u) + 22.0f * u);
+        float pass_w = std::max(80.0f * u, field_w - gen_w - 8.0f * u);
+        if (rtl) {
+            rect_gen_btn_ = *nisaba::Rect::from_xywh(fx, r2y + (ctrl_row_h - field_h) * 0.5f, gen_w, field_h);
+            rect_pass_field_ = *nisaba::Rect::from_xywh(rect_gen_btn_.right() + 8.0f * u,
+                                                        r2y + (ctrl_row_h - field_h) * 0.5f, pass_w, field_h);
+        } else {
+            rect_pass_field_ = *nisaba::Rect::from_xywh(fx, r2y + (ctrl_row_h - field_h) * 0.5f, pass_w, field_h);
+            rect_gen_btn_ = *nisaba::Rect::from_xywh(rect_pass_field_.right() + 8.0f * u,
+                                                     r2y + (ctrl_row_h - field_h) * 0.5f, gen_w, field_h);
+        }
+        vaxp::draw_text_field(canvas, rect_pass_field_, password_, i18n::tr("network.min_8_chars"),
                                focused_field_ == FieldId::Password, !is_active, caret_phase_, pal, u);
-
-        rect_gen_btn_ = *nisaba::Rect::from_xywh(rect_pass_field_.right() + 8.0f * u,
-                                                 r2y + (ctrl_row_h - field_h) * 0.5f, gen_w, field_h);
-        vaxp::draw_button(canvas, rect_gen_btn_, "Generate",
+        vaxp::draw_button(canvas, rect_gen_btn_, gen_lbl,
                            !is_active && rect_contains(rect_gen_btn_, mouse_x_, mouse_y_), false, pal, u);
 
         cy += ctrl_row_h * 2.0f;
 
         if (ssid_.empty()) {
-            canvas.draw_text(cx + 16.0f * u, cy + 17.0f * u, "Network name cannot be empty.",
+            const std::string err = i18n::tr("network.err_ssid_empty");
+            float ex = rtl ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(err, 11.4f * u))
+                           : (cx + 16.0f * u);
+            canvas.draw_text(ex, cy + 17.0f * u, err,
                              nisaba::Paint(pal.alert), 11.4f * u, "sans");
             cy += 24.0f * u;
         } else if (password_.size() < 8) {
-            canvas.draw_text(cx + 16.0f * u, cy + 17.0f * u, "Password must be at least 8 characters.",
+            const std::string err = i18n::tr("network.err_pass_short");
+            float ex = rtl ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(err, 11.4f * u))
+                           : (cx + 16.0f * u);
+            canvas.draw_text(ex, cy + 17.0f * u, err,
                              nisaba::Paint(pal.alert), 11.4f * u, "sans");
             cy += 24.0f * u;
         }

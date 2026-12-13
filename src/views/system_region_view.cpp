@@ -1,4 +1,5 @@
 #include "settings/views/system_region_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/services/config_service.hpp"
 #include "nisaba/canvas/paint.hpp"
@@ -28,16 +29,23 @@ std::string find_locale_display(const services::SystemPrefsState& st, const std:
             return loc.display_name;
         }
     }
-    return code.empty() ? "Default" : code;
+    return code.empty() ? i18n::tr("common.default") : code;
 }
 
 void draw_info_row(nisaba::gpu::GpuCanvas& canvas, float card_x, float card_w, float ry, float row_h,
                    const std::string& label, const std::string& value,
                    const Palette& pal, float u, bool divider) {
+    const bool rtl = i18n::is_rtl();
     float ty = ry + row_h * 0.5f + 4.5f * u;
-    canvas.draw_text(card_x + 16.0f * u, ty, label, nisaba::Paint(pal.ink), 13.0f * u, "sans");
-    float vw = static_cast<float>(value.size()) * 6.4f * u;
-    canvas.draw_text(card_x + card_w - 16.0f * u - vw, ty, value, nisaba::Paint(pal.faint), 12.5f * u, "sans");
+    if (rtl) {
+        float lw = i18n::utf8_text_width(label, 13.0f * u);
+        canvas.draw_text(card_x + card_w - 16.0f * u - lw, ty, label, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        canvas.draw_text(card_x + 16.0f * u, ty, value, nisaba::Paint(pal.faint), 12.5f * u, "sans");
+    } else {
+        canvas.draw_text(card_x + 16.0f * u, ty, label, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        float vw = i18n::utf8_text_width(value, 12.5f * u);
+        canvas.draw_text(card_x + card_w - 16.0f * u - vw, ty, value, nisaba::Paint(pal.faint), 12.5f * u, "sans");
+    }
     if (divider) {
         vaxp::draw_row_divider(canvas, card_x, card_w, ry + row_h, pal, u);
     }
@@ -47,7 +55,9 @@ void draw_stepper(nisaba::gpu::GpuCanvas& canvas, float x, float y, float w, flo
                   const std::string& label, const std::string& value,
                   nisaba::Rect& out_minus, nisaba::Rect& out_plus,
                   float mx, float my, const Palette& pal, float u) {
-    canvas.draw_text(x, y - 5.0f * u, label, nisaba::Paint(pal.faint), 10.8f * u, "sans");
+    const bool rtl = i18n::is_rtl();
+    float lbl_x = rtl ? (x + w - i18n::utf8_text_width(label, 10.8f * u)) : x;
+    canvas.draw_text(lbl_x, y - 5.0f * u, label, nisaba::Paint(pal.faint), 10.8f * u, "sans");
     auto box = *nisaba::Rect::from_xywh(x, y, w, h);
     canvas.fill_round_rect(box, 8.0f * u, 8.0f * u, nisaba::Paint(vaxp::recessed_fill(pal)));
 
@@ -64,7 +74,7 @@ void draw_stepper(nisaba::gpu::GpuCanvas& canvas, float x, float y, float w, flo
 
     canvas.draw_text(out_minus.left() + 8.0f * u, y + h * 0.68f, "-", nisaba::Paint(pal.ink), 13.5f * u, "sans");
     canvas.draw_text(out_plus.left() + 7.0f * u, y + h * 0.68f, "+", nisaba::Paint(pal.ink), 13.5f * u, "sans");
-    float vw = static_cast<float>(value.size()) * 6.5f * u;
+    float vw = i18n::utf8_text_width(value, 12.2f * u);
     float vx = x + (w - vw) * 0.5f;
     canvas.draw_text(vx, y + h * 0.66f, value, nisaba::Paint(pal.ink), 12.2f * u, "sans");
 }
@@ -143,8 +153,10 @@ void SystemRegionView::open_or_toggle_dropdown(DropdownId id, const services::Sy
             if (tzs[i] == st.timezone) { sel_idx = static_cast<int>(i); break; }
         }
     } else if (id == DropdownId::Language) {
+        const std::string active_lang = services::ConfigService::instance().get().system.locale.empty()
+            ? st.language : services::ConfigService::instance().get().system.locale;
         for (size_t i = 0; i < st.locales.size(); ++i) {
-            if (st.locales[i].code == st.language) { sel_idx = static_cast<int>(i); break; }
+            if (st.locales[i].code == active_lang) { sel_idx = static_cast<int>(i); break; }
         }
     } else if (id == DropdownId::Region) {
         for (size_t i = 0; i < st.locales.size(); ++i) {
@@ -167,7 +179,10 @@ void SystemRegionView::apply_dropdown_selection(DropdownId id, int index, const 
         }
     } else if (id == DropdownId::Language) {
         if (index < static_cast<int>(st.locales.size())) {
-            svc.set_language(st.locales[index].code);
+            const std::string& code = st.locales[index].code;
+            i18n::set_locale_live(code);
+            services::ConfigService::instance().set_system_locale(code);
+            svc.set_language(code);
         }
     } else if (id == DropdownId::Region) {
         if (index < static_cast<int>(st.locales.size())) {
@@ -182,7 +197,10 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
     dropdown_menu_rect_ = {};
 
     const auto st = services::SystemPrefsService::instance().snapshot();
+    const std::string cfg_locale = services::ConfigService::instance().get().system.locale;
+    const std::string active_lang = cfg_locale.empty() ? st.language : cfg_locale;
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     last_u_ = u;
 
     auto col = vaxp::compute_column(content_rect, u);
@@ -196,7 +214,7 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
     const float eff_my = (open_dropdown_ == DropdownId::None) ? mouse_y_ : -1000.0f;
 
     // ── 1. Date & Time Card (matches VAXP UI spec 1:1) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Date & Time", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("region.section_datetime"), pal, u, avail_w);
     {
         const bool show_manual = !st.ntp_enabled;
         const float manual_h = show_manual ? 72.0f * u : 0.0f;
@@ -205,20 +223,20 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
 
         float ry = cy;
         rect_ntp_toggle_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, ry, row_h, "Auto sync", st.ntp_enabled, pal, u, true);
+            canvas, cx, avail_w, ry, row_h, i18n::tr("region.auto_time"), st.ntp_enabled, pal, u, true);
         ry += row_h;
 
         rect_24h_toggle_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, ry, row_h, "24-hour time", clock_24h_, pal, u, true);
+            canvas, cx, avail_w, ry, row_h, i18n::tr("region.use_24h"), clock_24h_, pal, u, true);
         ry += row_h;
 
         rect_rtc_toggle_ = vaxp::draw_inline_toggle_row(
-            canvas, cx, avail_w, ry, row_h, "Hardware clock in local time", st.local_rtc, pal, u, true);
+            canvas, cx, avail_w, ry, row_h, i18n::tr("region.local_rtc"), st.local_rtc, pal, u, true);
         ry += row_h;
 
         rect_dd_timezone_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, ry, row_h,
-            "Time zone", st.timezone.empty() ? "UTC" : st.timezone,
+            i18n::tr("region.timezone"), st.timezone.empty() ? "UTC" : st.timezone,
             open_dropdown_ == DropdownId::TimeZone, eff_mx, eff_my, pal, u, show_manual);
         ry += row_h;
 
@@ -234,20 +252,21 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
             float sh = 28.0f * u;
             auto fmt2 = [](int v) { char b[8]; std::snprintf(b, sizeof(b), "%02d", v); return std::string(b); };
 
-            float sx = sl_x;
-            draw_stepper(canvas, sx, my, sw, sh, "Year", std::to_string(edit_year_), rect_year_minus_, rect_year_plus_, eff_mx, eff_my, pal, u);
+            float sx = rtl ? (sl_x + apply_w + gap) : sl_x;
+            draw_stepper(canvas, sx, my, sw, sh, i18n::tr("region.lbl_year"), std::to_string(edit_year_), rect_year_minus_, rect_year_plus_, eff_mx, eff_my, pal, u);
             sx += sw + gap;
-            draw_stepper(canvas, sx, my, sw, sh, "Month", fmt2(edit_month_), rect_month_minus_, rect_month_plus_, eff_mx, eff_my, pal, u);
+            draw_stepper(canvas, sx, my, sw, sh, i18n::tr("region.lbl_month"), fmt2(edit_month_), rect_month_minus_, rect_month_plus_, eff_mx, eff_my, pal, u);
             sx += sw + gap;
-            draw_stepper(canvas, sx, my, sw, sh, "Day", fmt2(edit_day_), rect_day_minus_, rect_day_plus_, eff_mx, eff_my, pal, u);
+            draw_stepper(canvas, sx, my, sw, sh, i18n::tr("region.lbl_day"), fmt2(edit_day_), rect_day_minus_, rect_day_plus_, eff_mx, eff_my, pal, u);
             sx += sw + gap;
-            draw_stepper(canvas, sx, my, sw, sh, "Hour", fmt2(edit_hour_), rect_hour_minus_, rect_hour_plus_, eff_mx, eff_my, pal, u);
+            draw_stepper(canvas, sx, my, sw, sh, i18n::tr("region.lbl_hour"), fmt2(edit_hour_), rect_hour_minus_, rect_hour_plus_, eff_mx, eff_my, pal, u);
             sx += sw + gap;
-            draw_stepper(canvas, sx, my, sw, sh, "Min", fmt2(edit_min_), rect_min_minus_, rect_min_plus_, eff_mx, eff_my, pal, u);
+            draw_stepper(canvas, sx, my, sw, sh, i18n::tr("region.lbl_min"), fmt2(edit_min_), rect_min_minus_, rect_min_plus_, eff_mx, eff_my, pal, u);
             sx += sw + gap;
 
-            rect_apply_time_ = *nisaba::Rect::from_xywh(sx, my, apply_w, sh);
-            vaxp::draw_button(canvas, rect_apply_time_, "Apply",
+            float apply_x = rtl ? sl_x : sx;
+            rect_apply_time_ = *nisaba::Rect::from_xywh(apply_x, my, apply_w, sh);
+            vaxp::draw_button(canvas, rect_apply_time_, i18n::tr("common.apply"),
                                rect_contains(rect_apply_time_, eff_mx, eff_my), true, pal, u);
         } else {
             rect_year_minus_ = rect_year_plus_ = {};
@@ -260,7 +279,10 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
 
         cy += card_h;
         if (!st.status_message.empty()) {
-            canvas.draw_text(cx + 16.0f * u, cy + 16.0f * u, st.status_message,
+            float st_x = rtl
+                ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(st.status_message, 11.5f * u))
+                : (cx + 16.0f * u);
+            canvas.draw_text(st_x, cy + 16.0f * u, st.status_message,
                              nisaba::Paint(st.status_is_error ? pal.alert : pal.mint), 11.5f * u, "sans");
             cy += 22.0f * u;
         }
@@ -268,41 +290,45 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
     }
 
     // ── 2. Language & Region Card (matches VAXP UI spec) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Language & Region", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("region.section_lang"), pal, u, avail_w);
     {
         const float card_h = row_h * 2.0f;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
         rect_dd_language_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, cy, row_h,
-            "Preferred language", find_locale_display(st, st.language),
+            i18n::tr("region.language"), find_locale_display(st, active_lang),
             open_dropdown_ == DropdownId::Language, eff_mx, eff_my, pal, u, true);
 
         rect_dd_region_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, cy + row_h, row_h,
-            "Region", find_locale_display(st, st.region),
+            i18n::tr("region.region"), find_locale_display(st, st.region),
             open_dropdown_ == DropdownId::Region, eff_mx, eff_my, pal, u, false);
 
         cy += card_h;
-        // Exact VAXP Footnote (languagepage.cpp line 161)
-        canvas.draw_text(cx + 16.0f * u, cy + 17.0f * u,
-                         "Applications that are already open may use the new region after they restart.",
+        const std::string footnote = i18n::tr("region.live_footnote");
+        float fx = rtl
+            ? std::max(cx + 16.0f * u, cx + avail_w - 16.0f * u - i18n::utf8_text_width(footnote, 11.4f * u))
+            : (cx + 16.0f * u);
+        canvas.draw_text(fx, cy + 17.0f * u, footnote,
                          nisaba::Paint(pal.faint), 11.4f * u, "sans");
         cy += 34.0f * u;
     }
 
-    // ── 3. Format Preview Card (exact VAXP InfoRow list from languagepage.cpp) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Format preview", pal, u);
+    // ── 3. Format Preview Card (exact VAXP InfoRow list) ──
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("region.section_summary"), pal, u, avail_w);
     {
         auto now = std::chrono::system_clock::now();
         std::time_t tt = std::chrono::system_clock::to_time_t(now);
         struct tm tm_buf{};
         localtime_r(&tt, &tm_buf);
 
-        char long_date[64];
-        std::strftime(long_date, sizeof(long_date), "%A, %B %d, %Y", &tm_buf);
+        std::string long_date = i18n::weekday_full(tm_buf.tm_wday) + ", " +
+                                i18n::month_full(tm_buf.tm_mon) + " " +
+                                std::to_string(tm_buf.tm_mday) + ", " +
+                                std::to_string(tm_buf.tm_year + 1900);
 
-        char short_dt[64];
+        char short_dt[80];
         if (clock_24h_) {
             std::strftime(short_dt, sizeof(short_dt), "%Y-%m-%d  %H:%M:%S", &tm_buf);
         } else {
@@ -310,21 +336,23 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
             if (h12 == 0) h12 = 12;
             char dpart[32];
             std::strftime(dpart, sizeof(dpart), "%m/%d/%Y", &tm_buf);
+            std::string ampm_str = i18n::ampm(tm_buf.tm_hour >= 12);
             std::snprintf(short_dt, sizeof(short_dt), "%s  %d:%02d:%02d %s",
-                          dpart, h12, tm_buf.tm_min, tm_buf.tm_sec, tm_buf.tm_hour >= 12 ? "PM" : "AM");
+                          dpart, h12, tm_buf.tm_min, tm_buf.tm_sec, ampm_str.c_str());
         }
 
-        const char* sync_str = st.ntp_synced ? "NTP Synchronized" : (st.ntp_enabled ? "NTP Active" : "Manual Clock");
-        std::string locale_str = (st.language == st.region) ? st.language : (st.language + "  •  " + st.region);
+        std::string sync_str = i18n::tr(st.ntp_synced ? "region.ntp_synced"
+                                                      : (st.ntp_enabled ? "region.ntp_active" : "region.manual_clock"));
+        std::string locale_str = (active_lang == st.region) ? active_lang : (active_lang + "  •  " + st.region);
 
         const float card_h = row_h * 4.0f;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
         float ry = cy;
-        draw_info_row(canvas, cx, avail_w, ry, row_h, "Date", long_date, pal, u, true);          ry += row_h;
-        draw_info_row(canvas, cx, avail_w, ry, row_h, "Date and time", short_dt, pal, u, true);  ry += row_h;
-        draw_info_row(canvas, cx, avail_w, ry, row_h, "Clock sync", sync_str, pal, u, true);     ry += row_h;
-        draw_info_row(canvas, cx, avail_w, ry, row_h, "Locale", locale_str, pal, u, false);
+        draw_info_row(canvas, cx, avail_w, ry, row_h, i18n::tr("region.date"), long_date, pal, u, true);          ry += row_h;
+        draw_info_row(canvas, cx, avail_w, ry, row_h, i18n::tr("region.date_time"), short_dt, pal, u, true);      ry += row_h;
+        draw_info_row(canvas, cx, avail_w, ry, row_h, i18n::tr("region.clock_sync"), sync_str, pal, u, true);     ry += row_h;
+        draw_info_row(canvas, cx, avail_w, ry, row_h, i18n::tr("region.locale"), locale_str, pal, u, false);
 
         cy += card_h + 24.0f * u;
     }
@@ -350,7 +378,7 @@ void SystemRegionView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect
             anchor = rect_dd_language_;
             for (size_t i = 0; i < st.locales.size(); ++i) {
                 items.push_back(st.locales[i].display_name.empty() ? st.locales[i].code : st.locales[i].display_name);
-                if (st.locales[i].code == st.language) sel_idx = static_cast<int>(i);
+                if (st.locales[i].code == active_lang) sel_idx = static_cast<int>(i);
             }
         } else if (open_dropdown_ == DropdownId::Region) {
             anchor = rect_dd_region_;

@@ -55,7 +55,7 @@ Section: utils
 Priority: optional
 Architecture: ${PKG_ARCH}
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6, libstdc++6, libgcc-s1, libdbus-1-3, libwayland-client0, libwayland-egl1, libwayland-cursor0, libpulse0, libgl1, libegl1, libglew2.2, libx11-6, libxext6, libxrandr2, libxkbcommon0, libdrm2, libgbm1, libinput10, libudev1
+Depends: libc6, libstdc++6, libgcc-s1, libdbus-1-3, libwayland-client0, libwayland-egl1, libwayland-cursor0, libpulse0, libgl1, libegl1, libx11-6, libxext6, libxrandr2, libxkbcommon0, libdrm2, libgbm1, libinput10, libudev1
 Maintainer: VAXP-OS Developer <developer@vaxp.org>
 Homepage: https://www.vaxp.org/
 Description: Obsidian System Settings for VAXP-OS

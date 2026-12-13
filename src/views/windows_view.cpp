@@ -1,4 +1,5 @@
 #include "settings/views/windows_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "nisaba/canvas/paint.hpp"
 #include <algorithm>
@@ -10,7 +11,7 @@ namespace settings {
 namespace {
 
 struct WinSliderMeta {
-    const char* label;
+    const char* key;
     float min_v;
     float max_v;
     bool is_int;
@@ -20,40 +21,40 @@ struct WinSliderMeta {
 
 constexpr std::array<WinSliderMeta, 29> kWinSliders = {{
     // Opacity & Snapping (0..5)
-    {"Focused Window Opacity",    0.20f,   1.00f, false, 2, ""},
-    {"Unfocused Window Opacity",  0.20f,   1.00f, false, 2, ""},
-    {"Floating Snap Distance",    0.0f,   64.0f,  true,  0, "px"},
-    {"Edge Snap Threshold",       4.0f,   64.0f,  true,  0, "px"},
-    {"Edge Snap Corner Size",    16.0f,  160.0f,  true,  0, "px"},
-    {"Snap Preview Alpha",        0.05f,   0.85f, false, 2, ""},
+    {"windows.focused_opacity",      0.20f,   1.00f, false, 2, ""},
+    {"windows.unfocused_opacity",    0.20f,   1.00f, false, 2, ""},
+    {"windows.floating_snap_dist",   0.0f,   64.0f,  true,  0, "px"},
+    {"windows.edge_snap_thresh",     4.0f,   64.0f,  true,  0, "px"},
+    {"windows.edge_snap_corner",    16.0f,  160.0f,  true,  0, "px"},
+    {"windows.snap_preview_alpha",   0.05f,   0.85f, false, 2, ""},
     // Window Animations (6..11)
-    {"Open Duration",            50.0f,  800.0f,  true,  0, "ms"},
-    {"Close Duration",           50.0f,  800.0f,  true,  0, "ms"},
-    {"Morph / Move Duration",    50.0f,  800.0f,  true,  0, "ms"},
-    {"Focus Transition",          0.0f,  600.0f,  true,  0, "ms"},
-    {"Fade-In Start Opacity",     0.00f,   1.00f, false, 2, ""},
-    {"Fade-Out Start Opacity",    0.00f,   1.00f, false, 2, ""},
+    {"windows.open_duration",       50.0f,  800.0f,  true,  0, "ms"},
+    {"windows.close_duration",      50.0f,  800.0f,  true,  0, "ms"},
+    {"windows.morph_duration",      50.0f,  800.0f,  true,  0, "ms"},
+    {"windows.focus_transition",     0.0f,  600.0f,  true,  0, "ms"},
+    {"windows.fade_in_start",        0.00f,   1.00f, false, 2, ""},
+    {"windows.fade_out_start",       0.00f,   1.00f, false, 2, ""},
     // Focus Timeout (12)
-    {"Axis Bind Timeout",         0.0f,  500.0f,  true,  0, "ms"},
+    {"windows.axis_bind_timeout",    0.0f,  500.0f,  true,  0, "ms"},
     // Gaps (13..18)
-    {"Inner Horizontal Gap",      0.0f,   40.0f,  true,  0, "px"},
-    {"Inner Vertical Gap",        0.0f,   40.0f,  true,  0, "px"},
-    {"Outer Top Margin",          0.0f,   80.0f,  true,  0, "px"},
-    {"Outer Bottom Margin",       0.0f,   80.0f,  true,  0, "px"},
-    {"Outer Left Margin",         0.0f,   60.0f,  true,  0, "px"},
-    {"Outer Right Margin",        0.0f,   60.0f,  true,  0, "px"},
+    {"windows.inner_h_gap",          0.0f,   40.0f,  true,  0, "px"},
+    {"windows.inner_v_gap",          0.0f,   40.0f,  true,  0, "px"},
+    {"windows.outer_top",            0.0f,   80.0f,  true,  0, "px"},
+    {"windows.outer_bottom",         0.0f,   80.0f,  true,  0, "px"},
+    {"windows.outer_left",           0.0f,   60.0f,  true,  0, "px"},
+    {"windows.outer_right",          0.0f,   60.0f,  true,  0, "px"},
     // Tiling / Dwindle / Scroller (19..23)
-    {"Master Windows Count",      1.0f,    5.0f,  true,  0, ""},
-    {"Master Split Ratio",        0.20f,   0.80f, false, 2, ""},
-    {"Dwindle Split Ratio",       0.20f,   0.80f, false, 2, ""},
-    {"Scroller Width Ratio",      0.20f,   1.00f, false, 2, ""},
-    {"Scroller Single Ratio",     0.30f,   1.00f, false, 2, ""},
+    {"windows.master_count",         1.0f,    5.0f,  true,  0, ""},
+    {"windows.master_ratio",         0.20f,   0.80f, false, 2, ""},
+    {"windows.dwindle_ratio",        0.20f,   0.80f, false, 2, ""},
+    {"windows.scroller_width_ratio", 0.20f,   1.00f, false, 2, ""},
+    {"windows.scroller_single_ratio",0.30f,   1.00f, false, 2, ""},
     // Overview, Scratchpad & Taskbar Previews (24..28)
-    {"Hot Corner Size",           4.0f,   40.0f,  true,  0, "px"},
-    {"Overview Inner Gap",        0.0f,   40.0f,  true,  0, "px"},
-    {"Overview Outer Gap",        0.0f,   64.0f,  true,  0, "px"},
-    {"Scratchpad Width Ratio",    0.30f,   1.00f, false, 2, ""},
-    {"Taskbar Preview Delay",     0.0f, 1000.0f,  true,  0, "ms"},
+    {"windows.hot_corner_size",      4.0f,   40.0f,  true,  0, "px"},
+    {"windows.overview_inner_gap",   0.0f,   40.0f,  true,  0, "px"},
+    {"windows.overview_outer_gap",   0.0f,   64.0f,  true,  0, "px"},
+    {"windows.scratchpad_ratio",     0.30f,   1.00f, false, 2, ""},
+    {"windows.taskbar_preview_delay",0.0f, 1000.0f,  true,  0, "ms"},
 }};
 
 float val_to_norm(float v, float mn, float mx) {
@@ -114,9 +115,14 @@ void WindowsView::update(float /*dt*/) {
 }
 
 std::string WindowsView::get_status_badge() const {
-    if (cfg_.window.default_layout.empty()) return "Floating";
-    std::string s = cfg_.window.default_layout;
-    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+    const auto& l = cfg_.window.default_layout;
+    if (l.empty() || l == "floating") return i18n::tr("windows.lay_floating");
+    if (l == "tile")                  return i18n::tr("windows.lay_tile");
+    if (l == "dwindle")               return i18n::tr("windows.lay_dwindle");
+    if (l == "scroller")              return i18n::tr("windows.lay_scroller");
+    if (l == "vertical_scroller")     return i18n::tr("windows.lay_vertical");
+    std::string s = l;
+    s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
     return s;
 }
 
@@ -171,6 +177,7 @@ void WindowsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     rects_hotarea_corner_.clear();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -182,6 +189,17 @@ void WindowsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     const float row_h = 44.0f * u;
     const float sl_row_h = 48.0f * u;
 
+    auto draw_row_label = [&](float ry, float h, const std::string& text) {
+        const float fsz = 13.0f * u;
+        const float ty = ry + h * 0.5f + 4.5f * u;
+        if (rtl) {
+            float tw = i18n::utf8_text_width(text, fsz);
+            canvas.draw_text(cx + avail_w - 16.0f * u - tw, ty, text, nisaba::Paint(pal.ink), fsz, "sans");
+        } else {
+            canvas.draw_text(ix, ty, text, nisaba::Paint(pal.ink), fsz, "sans");
+        }
+    };
+
     auto draw_inline_slider = [&](int idx, float ry, bool divider) {
         const auto& meta = kWinSliders[idx];
         float norm = std::clamp(sliders_[idx], 0.0f, 1.0f);
@@ -189,14 +207,14 @@ void WindowsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         char vbuf[32];
         if (meta.is_int) std::snprintf(vbuf, sizeof(vbuf), "%d%s", static_cast<int>(std::lround(val)), meta.unit);
         else std::snprintf(vbuf, sizeof(vbuf), "%.2f%s", val, meta.unit);
-        rect_sliders_[idx] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, ry, sl_row_h, meta.label, vbuf, norm, pal, u, divider);
+        rect_sliders_[idx] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, ry, sl_row_h, i18n::tr(meta.key), vbuf, norm, pal, u, divider);
     };
 
     // ── 0. Window, Tag & Layer Rules Entry Row ──
     if (navigate_cb_) {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h), pal, u);
         rect_nav_rules_ = vaxp::draw_navigation_row(
-            canvas, cx, avail_w, cy, row_h, "Window, Tag & Layer Rules", "Manage rules",
+            canvas, cx, avail_w, cy, row_h, i18n::tr("windows.rules_nav_title"), i18n::tr("windows.rules_nav_sub"),
             false, mouse_x_, mouse_y_, pal, u, false);
         cy += row_h + 18.0f * u;
     } else {
@@ -204,22 +222,22 @@ void WindowsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
     }
 
     // ── 1. Layout, Opacity & Snapping ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Layout, Opacity & Snapping", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("windows.sec_layout"), pal, u, avail_w);
     {
         const float seg_h = 52.0f * u;
         const float card_h = seg_h + 4.0f * row_h + 6.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
         float iy = cy;
-        struct LOpt { const char* id; const char* label; };
+        struct LOpt { const char* id; const char* key; };
         const LOpt layouts[] = {
-            {"floating", "Floating"}, {"tile", "Tile"}, {"dwindle", "Dwindle"},
-            {"scroller", "Scroller"}, {"vertical_scroller", "Vertical"}
+            {"floating", "windows.lay_floating"}, {"tile", "windows.lay_tile"}, {"dwindle", "windows.lay_dwindle"},
+            {"scroller", "windows.lay_scroller"}, {"vertical_scroller", "windows.lay_vertical"}
         };
         std::vector<std::string> llabels;
         int sel_l = 0;
         for (int i = 0; i < 5; ++i) {
-            llabels.emplace_back(layouts[i].label);
+            llabels.push_back(i18n::tr(layouts[i].key));
             if (cfg_.window.default_layout == layouts[i].id) sel_l = i;
         }
         auto lrects = vaxp::draw_segmented_control(
@@ -229,118 +247,121 @@ void WindowsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& con
         iy += seg_h;
         vaxp::draw_row_divider(canvas, cx, avail_w, iy, pal, u);
 
-        rect_tog_edge_snap_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Edge snap (drag to screen edges)", cfg_.window.edge_snap, pal, u, true); iy += row_h;
-        rect_tog_floating_snap_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Snap floating windows together", cfg_.window.enable_floating_snap, pal, u, true); iy += row_h;
-        rect_tog_drag_tile_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Drag tile-to-tile swap", cfg_.window.drag_tile_to_tile, pal, u, true); iy += row_h;
-        rect_tog_drag_small_    = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Shrink dragged tile preview", cfg_.window.drag_tile_small, pal, u, true); iy += row_h;
+        rect_tog_edge_snap_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.edge_snap"), cfg_.window.edge_snap, pal, u, true); iy += row_h;
+        rect_tog_floating_snap_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.snap_floating"), cfg_.window.enable_floating_snap, pal, u, true); iy += row_h;
+        rect_tog_drag_tile_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.drag_tile_swap"), cfg_.window.drag_tile_to_tile, pal, u, true); iy += row_h;
+        rect_tog_drag_small_    = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.shrink_tile_preview"), cfg_.window.drag_tile_small, pal, u, true); iy += row_h;
         for (int i = 0; i < 6; ++i) { draw_inline_slider(i, iy, i < 5); iy += sl_row_h; }
         cy += card_h + 24.0f * u;
     }
 
     // ── 2. Window Animations (NEW: all window.anim* / animation_* properties) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Window Animations", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("windows.sec_animations"), pal, u, avail_w);
     {
         const float card_h = 5.0f * row_h + 6.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
 
-        rect_tog_animations_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Enable window animations", cfg_.window.animations, pal, u, true); iy += row_h;
+        rect_tog_animations_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.enable_anims"), cfg_.window.animations, pal, u, true); iy += row_h;
 
-        auto draw_anim_type_row = [&](const char* lbl, const std::string& cur, const char* key_id, std::vector<PillHit>& out) {
-            canvas.draw_text(ix, iy + row_h * 0.5f + 4.5f * u, lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        auto draw_anim_type_row = [&](const std::string& lbl, const std::string& cur, const char* key_id, std::vector<PillHit>& out) {
+            draw_row_label(iy, row_h, lbl);
             const char* ids[3] = {"slide", "zoom", "fade"};
             int sel = 0;
             for (int i = 0; i < 3; ++i) if (cur == ids[i]) sel = i;
             float tw = 216.0f * u, th = 30.0f * u;
+            float tray_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - tw);
             auto rs = vaxp::draw_segmented_control(
-                canvas, *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - tw, iy + (row_h - th) * 0.5f, tw, th),
-                {"Slide", "Zoom", "Fade"}, sel, mouse_x_, mouse_y_, pal, u, key_id);
+                canvas, *nisaba::Rect::from_xywh(tray_x, iy + (row_h - th) * 0.5f, tw, th),
+                {i18n::tr("windows.anim_slide"), i18n::tr("windows.anim_zoom"), i18n::tr("windows.anim_fade")},
+                sel, mouse_x_, mouse_y_, pal, u, key_id);
             for (int i = 0; i < 3 && i < static_cast<int>(rs.size()); ++i) out.push_back({rs[i], ids[i]});
             iy += row_h;
             vaxp::draw_row_divider(canvas, cx, avail_w, iy, pal, u);
         };
-        draw_anim_type_row("Open Animation Style",  cfg_.window.animation_type_open,  "seg:win:anim_open",  rects_anim_open_);
-        draw_anim_type_row("Close Animation Style", cfg_.window.animation_type_close, "seg:win:anim_close", rects_anim_close_);
+        draw_anim_type_row(i18n::tr("windows.open_anim_style"),  cfg_.window.animation_type_open,  "seg:win:anim_open",  rects_anim_open_);
+        draw_anim_type_row(i18n::tr("windows.close_anim_style"), cfg_.window.animation_type_close, "seg:win:anim_close", rects_anim_close_);
 
-        rect_tog_anim_fade_in_  = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Fade in on window open", cfg_.window.animation_fade_in, pal, u, true); iy += row_h;
-        rect_tog_anim_fade_out_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Fade out on window close", cfg_.window.animation_fade_out, pal, u, true); iy += row_h;
+        rect_tog_anim_fade_in_  = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.fade_in_open"), cfg_.window.animation_fade_in, pal, u, true); iy += row_h;
+        rect_tog_anim_fade_out_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.fade_out_close"), cfg_.window.animation_fade_out, pal, u, true); iy += row_h;
         for (int i = 6; i < 12; ++i) { draw_inline_slider(i, iy, i < 11); iy += sl_row_h; }
         cy += card_h + 24.0f * u;
     }
 
     // ── 3. Focus Policy (ALL 10 focus.* properties!) ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Focus & Cursor Policy", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("windows.sec_focus"), pal, u, avail_w);
     {
         const float card_h = 9.0f * row_h + sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
-        rect_tog_sloppyfocus_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Sloppy focus (focus follows mouse)", cfg_.focus.sloppy_focus, pal, u, true); iy += row_h;
-        rect_tog_warp_cursor_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Warp cursor to focused window", cfg_.focus.warp_cursor, pal, u, true); iy += row_h;
-        rect_tog_drag_warp_           = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Warp cursor during window drag", cfg_.focus.drag_warp_cursor, pal, u, true); iy += row_h;
-        rect_tog_focus_cross_mon_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Focus windows across monitors", cfg_.focus.focus_cross_monitor, pal, u, true); iy += row_h;
-        rect_tog_exchange_cross_mon_  = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Exchange windows across monitors", cfg_.focus.exchange_cross_monitor, pal, u, true); iy += row_h;
-        rect_tog_focus_cross_tag_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Focus across workspaces", cfg_.focus.focus_cross_tag, pal, u, true); iy += row_h;
-        rect_tog_view_back_           = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Re-toggle current workspace to go back", cfg_.focus.view_current_to_back, pal, u, true); iy += row_h;
-        rect_tog_edge_scroller_focus_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Pointer focus at scroller edges", cfg_.focus.edge_scroller_pointer_focus, pal, u, true); iy += row_h;
-        rect_tog_focus_activate_      = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Focus window on app activation", cfg_.focus.focus_on_activate, pal, u, true); iy += row_h;
+        rect_tog_sloppyfocus_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.sloppy_focus"), cfg_.focus.sloppy_focus, pal, u, true); iy += row_h;
+        rect_tog_warp_cursor_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.warp_focused"), cfg_.focus.warp_cursor, pal, u, true); iy += row_h;
+        rect_tog_drag_warp_           = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.warp_drag"), cfg_.focus.drag_warp_cursor, pal, u, true); iy += row_h;
+        rect_tog_focus_cross_mon_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.focus_monitors"), cfg_.focus.focus_cross_monitor, pal, u, true); iy += row_h;
+        rect_tog_exchange_cross_mon_  = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.exchange_monitors"), cfg_.focus.exchange_cross_monitor, pal, u, true); iy += row_h;
+        rect_tog_focus_cross_tag_     = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.focus_workspaces"), cfg_.focus.focus_cross_tag, pal, u, true); iy += row_h;
+        rect_tog_view_back_           = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.retoggle_workspace"), cfg_.focus.view_current_to_back, pal, u, true); iy += row_h;
+        rect_tog_edge_scroller_focus_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.pointer_scroller"), cfg_.focus.edge_scroller_pointer_focus, pal, u, true); iy += row_h;
+        rect_tog_focus_activate_      = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.focus_on_activate"), cfg_.focus.focus_on_activate, pal, u, true); iy += row_h;
         draw_inline_slider(12, iy, false);
         cy += card_h + 24.0f * u;
     }
 
     // ── 4. Window Gaps ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Window Gaps", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("windows.sec_gaps"), pal, u, avail_w);
     {
         const float card_h = 2.0f * row_h + 6.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
-        rect_tog_enable_gaps_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Enable tiling gaps", cfg_.window.enable_gaps, pal, u, true); iy += row_h;
-        rect_tog_smartgaps_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Smart gaps (no gap on single window)", cfg_.window.smartgaps, pal, u, true); iy += row_h;
+        rect_tog_enable_gaps_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.enable_gaps"), cfg_.window.enable_gaps, pal, u, true); iy += row_h;
+        rect_tog_smartgaps_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.smart_gaps"), cfg_.window.smartgaps, pal, u, true); iy += row_h;
         for (int i = 13; i < 19; ++i) { draw_inline_slider(i, iy, i < 18); iy += sl_row_h; }
         cy += card_h + 24.0f * u;
     }
 
     // ── 5. Tiling, Dwindle & Scroller ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Tiling, Dwindle & Scroller", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("windows.sec_tiling"), pal, u, avail_w);
     {
         const float card_h = 9.0f * row_h + 5.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
-        rect_tog_new_master_            = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Insert new window as master", cfg_.window.new_is_master, pal, u, true); iy += row_h;
-        rect_tog_dwindle_smart_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Dwindle smart split (follow pointer)", cfg_.window.dwindle_smart_split, pal, u, true); iy += row_h;
-        rect_tog_dwindle_preserve_      = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Dwindle preserve split orientation", cfg_.window.dwindle_preserve_split, pal, u, true); iy += row_h;
-        rect_tog_dwindle_resize_        = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Dwindle smart resize", cfg_.window.dwindle_smart_resize, pal, u, true); iy += row_h;
-        rect_tog_dwindle_drop_          = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Dwindle simple split on drag-drop", cfg_.window.dwindle_drop_simple_split, pal, u, true); iy += row_h;
-        rect_tog_scroller_focus_        = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Scroller always center focused column", cfg_.window.scroller_focus_center, pal, u, true); iy += row_h;
-        rect_tog_scroller_prefer_       = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Scroller prefer center layout", cfg_.window.scroller_prefer_center, pal, u, true); iy += row_h;
-        rect_tog_scroller_overspread_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Scroller fill screen width", cfg_.window.scroller_prefer_overspread, pal, u, true); iy += row_h;
-        rect_tog_scroller_ignore_single_= vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Scroller ignore single-window ratio", cfg_.window.scroller_ignore_proportion_single, pal, u, true); iy += row_h;
+        rect_tog_new_master_            = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.insert_master"), cfg_.window.new_is_master, pal, u, true); iy += row_h;
+        rect_tog_dwindle_smart_         = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.dwindle_smart_split"), cfg_.window.dwindle_smart_split, pal, u, true); iy += row_h;
+        rect_tog_dwindle_preserve_      = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.dwindle_preserve"), cfg_.window.dwindle_preserve_split, pal, u, true); iy += row_h;
+        rect_tog_dwindle_resize_        = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.dwindle_smart_resize"), cfg_.window.dwindle_smart_resize, pal, u, true); iy += row_h;
+        rect_tog_dwindle_drop_          = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.dwindle_simple_dnd"), cfg_.window.dwindle_drop_simple_split, pal, u, true); iy += row_h;
+        rect_tog_scroller_focus_        = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.scroller_center"), cfg_.window.scroller_focus_center, pal, u, true); iy += row_h;
+        rect_tog_scroller_prefer_       = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.scroller_prefer_center"), cfg_.window.scroller_prefer_center, pal, u, true); iy += row_h;
+        rect_tog_scroller_overspread_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.scroller_fill_width"), cfg_.window.scroller_prefer_overspread, pal, u, true); iy += row_h;
+        rect_tog_scroller_ignore_single_= vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.scroller_ignore_single"), cfg_.window.scroller_ignore_proportion_single, pal, u, true); iy += row_h;
         for (int i = 19; i < 24; ++i) { draw_inline_slider(i, iy, i < 23); iy += sl_row_h; }
         cy += card_h + 24.0f * u;
     }
 
     // ── 6. Overview, Scratchpad & Taskbar Previews ──
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Overview, Scratchpad & Previews", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("windows.sec_overview"), pal, u, avail_w);
     {
         const float card_h = 7.0f * row_h + 5.0f * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
         float iy = cy;
-        rect_tog_hotarea_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Hot corner triggers overview", cfg_.window.enable_hotarea, pal, u, true); iy += row_h;
+        rect_tog_hotarea_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.hot_corner_overview"), cfg_.window.enable_hotarea, pal, u, true); iy += row_h;
 
-        canvas.draw_text(ix, iy + row_h * 0.5f + 4.5f * u, "Hot Corner Position", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        draw_row_label(iy, row_h, i18n::tr("windows.hot_corner_pos"));
         float cw = 216.0f * u, ch = 30.0f * u;
+        float ctray_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - cw);
         auto crects = vaxp::draw_segmented_control(
-            canvas, *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - cw, iy + (row_h - ch) * 0.5f, cw, ch),
+            canvas, *nisaba::Rect::from_xywh(ctray_x, iy + (row_h - ch) * 0.5f, cw, ch),
             {"TL", "TR", "BL", "BR"}, std::clamp(cfg_.window.hotarea_corner, 0, 3),
             mouse_x_, mouse_y_, pal, u, "seg:windows:hotcorner");
         for (int i = 0; i < 4 && i < static_cast<int>(crects.size()); ++i) rects_hotarea_corner_.push_back({crects[i], i});
         iy += row_h;
         vaxp::draw_row_divider(canvas, cx, avail_w, iy, pal, u);
 
-        rect_tog_ov_tab_           = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Overview tab navigation mode", cfg_.window.ov_tab_mode, pal, u, true); iy += row_h;
-        rect_tog_single_scratch_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Single scratchpad window at a time", cfg_.window.single_scratchpad, pal, u, true); iy += row_h;
-        rect_tog_cross_scratch_    = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Scratchpad follows focus across monitors", cfg_.window.scratchpad_cross_monitor, pal, u, true); iy += row_h;
-        rect_tog_preview_enabled_  = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Live taskbar window previews", cfg_.keyboard.taskbar_preview_enabled, pal, u, true); iy += row_h;
-        rect_tog_preview_min_only_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, "Preview minimized windows only", cfg_.keyboard.taskbar_preview_minimized_only, pal, u, true); iy += row_h;
+        rect_tog_ov_tab_           = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.overview_tab_nav"), cfg_.window.ov_tab_mode, pal, u, true); iy += row_h;
+        rect_tog_single_scratch_   = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.single_scratchpad"), cfg_.window.single_scratchpad, pal, u, true); iy += row_h;
+        rect_tog_cross_scratch_    = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.scratchpad_follow_mon"), cfg_.window.scratchpad_cross_monitor, pal, u, true); iy += row_h;
+        rect_tog_preview_enabled_  = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.live_taskbar_previews"), cfg_.keyboard.taskbar_preview_enabled, pal, u, true); iy += row_h;
+        rect_tog_preview_min_only_ = vaxp::draw_inline_toggle_row(canvas, cx, avail_w, iy, row_h, i18n::tr("windows.preview_minimized_only"), cfg_.keyboard.taskbar_preview_minimized_only, pal, u, true); iy += row_h;
         for (int i = 24; i < 29; ++i) { draw_inline_slider(i, iy, i < 28); iy += sl_row_h; }
         cy += card_h + 24.0f * u;
     }

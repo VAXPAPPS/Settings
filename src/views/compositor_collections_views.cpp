@@ -1,4 +1,5 @@
 #include "settings/views/compositor_collections_views.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "nisaba/canvas/paint.hpp"
 
@@ -60,9 +61,9 @@ std::vector<std::string> split_csv_n(const std::string& s, size_t max_parts) {
     return out;
 }
 
-// Draws crisp VAXP keycap badge(s) right-aligned ending at `right_x`
-void draw_keycap_combo(nisaba::gpu::GpuCanvas& canvas, float right_x, float cy,
-                       const std::string& combo, const Palette& pal, float u) {
+// Draws crisp VAXP keycap badge(s) right-aligned ending at `anchor_x` (or left-aligned starting at `anchor_x` in RTL)
+void draw_keycap_combo(nisaba::gpu::GpuCanvas& canvas, float anchor_x, float cy,
+                       const std::string& combo, const Palette& pal, float u, bool align_left = false) {
     std::vector<std::string> caps;
     std::string cur;
     for (char c : combo) {
@@ -82,18 +83,33 @@ void draw_keycap_combo(nisaba::gpu::GpuCanvas& canvas, float right_x, float cy,
                              : nisaba::Color::from_rgba8(0, 0, 0, 18);
 
     const float h = 22.0f * u;
-    float x = right_x;
-    for (int i = static_cast<int>(caps.size()) - 1; i >= 0; --i) {
-        const std::string& label = caps[static_cast<size_t>(i)];
-        float tw = static_cast<float>(label.size()) * 6.4f * u;
-        float w = std::max(24.0f * u, tw + 14.0f * u);
-        x -= w;
-        auto r = *nisaba::Rect::from_xywh(x, cy - h * 0.5f, w, h);
-        canvas.fill_round_rect(r, 6.0f * u, 6.0f * u, nisaba::Paint(bg));
-        canvas.stroke_round_rect(r, 6.0f * u, 6.0f * u, nisaba::Paint(rim), nisaba::Stroke{0.75f});
-        canvas.draw_text(x + (w - tw) * 0.5f, cy + 4.0f * u, label,
-                         nisaba::Paint(pal.ink), 11.2f * u, "sans");
-        x -= 5.0f * u;
+    if (align_left) {
+        float x = anchor_x;
+        for (size_t i = 0; i < caps.size(); ++i) {
+            const std::string& label = caps[i];
+            float tw = i18n::utf8_text_width(label, 11.2f * u);
+            float w = std::max(24.0f * u, tw + 14.0f * u);
+            auto r = *nisaba::Rect::from_xywh(x, cy - h * 0.5f, w, h);
+            canvas.fill_round_rect(r, 6.0f * u, 6.0f * u, nisaba::Paint(bg));
+            canvas.stroke_round_rect(r, 6.0f * u, 6.0f * u, nisaba::Paint(rim), nisaba::Stroke{0.75f});
+            canvas.draw_text(x + (w - tw) * 0.5f, cy + 4.0f * u, label,
+                             nisaba::Paint(pal.ink), 11.2f * u, "sans");
+            x += w + 5.0f * u;
+        }
+    } else {
+        float x = anchor_x;
+        for (int i = static_cast<int>(caps.size()) - 1; i >= 0; --i) {
+            const std::string& label = caps[static_cast<size_t>(i)];
+            float tw = i18n::utf8_text_width(label, 11.2f * u);
+            float w = std::max(24.0f * u, tw + 14.0f * u);
+            x -= w;
+            auto r = *nisaba::Rect::from_xywh(x, cy - h * 0.5f, w, h);
+            canvas.fill_round_rect(r, 6.0f * u, 6.0f * u, nisaba::Paint(bg));
+            canvas.stroke_round_rect(r, 6.0f * u, 6.0f * u, nisaba::Paint(rim), nisaba::Stroke{0.75f});
+            canvas.draw_text(x + (w - tw) * 0.5f, cy + 4.0f * u, label,
+                             nisaba::Paint(pal.ink), 11.2f * u, "sans");
+            x -= 5.0f * u;
+        }
     }
 }
 
@@ -126,7 +142,7 @@ float draw_vaxp_modal_shell(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& 
     canvas.stroke_round_rect(out_card, rad, rad,
                              nisaba::Paint(pal.rim),
                              nisaba::Stroke{1.0f});
-    float tw = static_cast<float>(title.size()) * 7.2f * u;
+    float tw = i18n::utf8_text_width(title, 14.2f * u);
     canvas.draw_text(dx + (dw - tw) * 0.5f, dy + 28.0f * u, title, nisaba::Paint(pal.ink), 14.2f * u, "sans");
     return dy + 44.0f * u;
 }
@@ -166,7 +182,7 @@ void ShortcutsView::update(float dt) {
 }
 
 std::string ShortcutsView::get_status_badge() const {
-    return std::to_string(items_.size()) + " active";
+    return i18n::tr_fmt("collections.badge_active", {std::to_string(items_.size())});
 }
 
 std::string* ShortcutsView::active_field_ptr() {
@@ -183,9 +199,9 @@ void ShortcutsView::submit_add() {
     std::string arg = trim_str(form_arg_);
 
     if (k.empty() || act.empty()) {
-        modal_error_ = (active_tab_ == 3)
-            ? "Direction (left/right/up/down) and action are required."
-            : "Key/trigger and action are required.";
+        modal_error_ = i18n::tr((active_tab_ == 3)
+            ? "collections.err_dir_action"
+            : "collections.err_key_action");
         return;
     }
 
@@ -221,7 +237,7 @@ void ShortcutsView::submit_add() {
         modal_error_.clear();
         reload_collection();
     } else {
-        modal_error_ = "Compositor rejected binding syntax.";
+        modal_error_ = i18n::tr("collections.err_comp_bind");
     }
 }
 
@@ -232,6 +248,7 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     rect_search_clear_ = {};
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -244,18 +261,20 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     // 1. VAXP Segmented Control: Keyboard | Mouse | Wheel | Gestures
     auto seg_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, 34.0f * u);
     rects_tabs_ = vaxp::draw_segmented_control(
-        canvas, seg_r, {"Keyboard", "Mouse", "Wheel", "Gestures"}, active_tab_,
-        eff_mx, eff_my, pal, u, "seg:shortcuts:tab");
+        canvas, seg_r,
+        {i18n::tr("collections.tab_keyboard"), i18n::tr("collections.tab_mouse"),
+         i18n::tr("collections.tab_wheel"), i18n::tr("collections.tab_gestures")},
+        active_tab_, eff_mx, eff_my, pal, u, "seg:shortcuts:tab");
     cy += 34.0f * u + 12.0f * u;
 
     // 2. Live Filter Bar (especially useful for 82+ keyboard shortcuts)
     if (active_tab_ == 0) {
         rect_search_ = *nisaba::Rect::from_xywh(cx, cy, avail_w, 32.0f * u);
-        vaxp::draw_text_field(canvas, rect_search_, search_query_, "Filter shortcuts (key or action)…",
+        vaxp::draw_text_field(canvas, rect_search_, search_query_, i18n::tr("collections.filter_shortcuts"),
                                search_focused_ && !modal_open_, true, caret_phase_, pal, u);
         if (!search_query_.empty()) {
-            rect_search_clear_ = *nisaba::Rect::from_xywh(rect_search_.right() - 26.0f * u,
-                                                           rect_search_.top() + 6.0f * u, 20.0f * u, 20.0f * u);
+            float clear_x = rtl ? (rect_search_.left() + 6.0f * u) : (rect_search_.right() - 26.0f * u);
+            rect_search_clear_ = *nisaba::Rect::from_xywh(clear_x, rect_search_.top() + 6.0f * u, 20.0f * u, 20.0f * u);
             draw_delete_x_btn(canvas, rect_search_clear_, rect_contains(rect_search_clear_, eff_mx, eff_my), pal, u);
         }
         cy += 32.0f * u + 12.0f * u;
@@ -278,9 +297,9 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     if (visible.empty()) {
         auto empty_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, 54.0f * u);
         vaxp::draw_group_box(canvas, empty_r, pal, u);
-        canvas.draw_text(cx + 16.0f * u, cy + 32.0f * u,
-                         items_.empty() ? "No shortcuts configured in this category." : "No matching shortcuts.",
-                         nisaba::Paint(pal.faint), 12.6f * u, "sans");
+        std::string empty_msg = i18n::tr(items_.empty() ? "collections.no_shortcuts_cat" : "collections.no_matching_shortcuts");
+        float ex = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(empty_msg, 12.6f * u)) : (cx + 16.0f * u);
+        canvas.draw_text(ex, cy + 32.0f * u, empty_msg, nisaba::Paint(pal.faint), 12.6f * u, "sans");
         cy += 54.0f * u + 14.0f * u;
     } else {
         const float card_h = static_cast<float>(visible.size()) * row_h;
@@ -321,14 +340,22 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
             }
 
             if (action_txt.size() > 38) action_txt = action_txt.substr(0, 36) + "…";
-            canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u, action_txt,
-                             nisaba::Paint(pal.ink), 12.8f * u, "sans");
-
-            auto del_r = *nisaba::Rect::from_xywh(cx + avail_w - 34.0f * u, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
-            delete_hits_.emplace_back(del_r, orig_idx);
-            draw_delete_x_btn(canvas, del_r, rect_contains(del_r, eff_mx, eff_my), pal, u);
-
-            draw_keycap_combo(canvas, del_r.left() - 10.0f * u, ry + row_h * 0.5f, combo, pal, u);
+            if (rtl) {
+                float atw = i18n::utf8_text_width(action_txt, 12.8f * u);
+                canvas.draw_text(cx + avail_w - 16.0f * u - atw, ry + row_h * 0.5f + 4.5f * u, action_txt,
+                                 nisaba::Paint(pal.ink), 12.8f * u, "sans");
+                auto del_r = *nisaba::Rect::from_xywh(cx + 12.0f * u, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
+                delete_hits_.emplace_back(del_r, orig_idx);
+                draw_delete_x_btn(canvas, del_r, rect_contains(del_r, eff_mx, eff_my), pal, u);
+                draw_keycap_combo(canvas, del_r.right() + 10.0f * u, ry + row_h * 0.5f, combo, pal, u, true);
+            } else {
+                canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u, action_txt,
+                                 nisaba::Paint(pal.ink), 12.8f * u, "sans");
+                auto del_r = *nisaba::Rect::from_xywh(cx + avail_w - 34.0f * u, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
+                delete_hits_.emplace_back(del_r, orig_idx);
+                draw_delete_x_btn(canvas, del_r, rect_contains(del_r, eff_mx, eff_my), pal, u);
+                draw_keycap_combo(canvas, del_r.left() - 10.0f * u, ry + row_h * 0.5f, combo, pal, u, false);
+            }
 
             if (vi + 1 < visible.size()) {
                 vaxp::draw_row_divider(canvas, cx, avail_w, ry + row_h, pal, u);
@@ -339,7 +366,7 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
 
     // 4. Full-Width "Add shortcut" Button
     rect_add_btn_ = *nisaba::Rect::from_xywh(cx, cy, avail_w, 36.0f * u);
-    vaxp::draw_button(canvas, rect_add_btn_, "Add shortcut",
+    vaxp::draw_button(canvas, rect_add_btn_, i18n::tr("collections.add_shortcut"),
                        rect_contains(rect_add_btn_, eff_mx, eff_my), false, pal, u);
     cy += 36.0f * u + 24.0f * u;
 
@@ -359,10 +386,15 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     const float dh = 44.0f * u + rh * static_cast<float>(n_rows) + 70.0f * u +
                      (modal_error_.empty() ? 0.0f : 22.0f * u);
 
-    float my = draw_vaxp_modal_shell(canvas, content_rect, dw, dh, "Add shortcut", pal, u, rect_modal_card_);
+    float my = draw_vaxp_modal_shell(canvas, content_rect, dw, dh, i18n::tr("collections.add_shortcut"), pal, u, rect_modal_card_);
     float ix = rect_modal_card_.left() + pad;
     const float fw = 204.0f * u, fh = 30.0f * u;
-    const float fx = ix + inner_w - 14.0f * u - fw;
+    const float fx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - fw);
+
+    auto draw_modal_lbl = [&](float row_y, const std::string& lbl) {
+        float lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(lx, row_y + rh * 0.5f + 4.5f * u, lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    };
 
     vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(ix, my, inner_w, rh * static_cast<float>(n_rows)), pal, u);
     float ry = my;
@@ -371,7 +403,7 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     rect_release_tog_ = {};
 
     if (active_tab_ != 3) {
-        canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, "Modifiers", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        draw_modal_lbl(ry, i18n::tr("collections.modifiers"));
         const char* mlabels[4] = {"Super", "Shift", "Ctrl", "Alt"};
         bool mvals[4] = {mod_super_, mod_shift_, mod_ctrl_, mod_alt_};
         float mw = (fw - 12.0f * u) * 0.25f;
@@ -384,42 +416,56 @@ void ShortcutsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
         ry += rh;
     }
 
-    const char* klabel = (active_tab_ == 0) ? "Key" : (active_tab_ == 1 ? "Button" : (active_tab_ == 2 ? "Wheel dir" : "Direction"));
-    const char* kph    = (active_tab_ == 0) ? "Return, D, F1…" : (active_tab_ == 1 ? "btn_left" : (active_tab_ == 2 ? "Up / Down" : "left / right"));
-    canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, klabel, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    std::string klabel = i18n::tr((active_tab_ == 0) ? "collections.lbl_key"
+                                                     : (active_tab_ == 1 ? "collections.lbl_button"
+                                                                         : (active_tab_ == 2 ? "collections.lbl_wheel_dir"
+                                                                                             : "collections.lbl_direction")));
+    std::string kph    = i18n::tr((active_tab_ == 0) ? "collections.ph_key"
+                                                     : (active_tab_ == 1 ? "collections.ph_button"
+                                                                         : (active_tab_ == 2 ? "collections.ph_wheel"
+                                                                                             : "collections.ph_direction")));
+    draw_modal_lbl(ry, klabel);
     rect_f_key_ = *nisaba::Rect::from_xywh(fx, ry + (rh - fh) * 0.5f, fw, fh);
     vaxp::draw_text_field(canvas, rect_f_key_, form_key_, kph, focused_field_ == 1, true, caret_phase_, pal, u);
     vaxp::draw_row_divider(canvas, ix, inner_w, ry + rh, pal, u);
     ry += rh;
 
-    canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, "Action", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    draw_modal_lbl(ry, i18n::tr("collections.lbl_action"));
     rect_f_action_ = *nisaba::Rect::from_xywh(fx, ry + (rh - fh) * 0.5f, fw, fh);
-    vaxp::draw_text_field(canvas, rect_f_action_, form_action_, "spawn, toggle_blur…", focused_field_ == 2, true, caret_phase_, pal, u);
+    vaxp::draw_text_field(canvas, rect_f_action_, form_action_, i18n::tr("collections.ph_action"), focused_field_ == 2, true, caret_phase_, pal, u);
     vaxp::draw_row_divider(canvas, ix, inner_w, ry + rh, pal, u);
     ry += rh;
 
-    canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, "Argument", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    draw_modal_lbl(ry, i18n::tr("collections.lbl_argument"));
     rect_f_arg_ = *nisaba::Rect::from_xywh(fx, ry + (rh - fh) * 0.5f, fw, fh);
-    vaxp::draw_text_field(canvas, rect_f_arg_, form_arg_, "Optional command/arg", focused_field_ == 3, true, caret_phase_, pal, u);
+    vaxp::draw_text_field(canvas, rect_f_arg_, form_arg_, i18n::tr("collections.ph_argument"), focused_field_ == 3, true, caret_phase_, pal, u);
 
     if (active_tab_ == 0) {
         vaxp::draw_row_divider(canvas, ix, inner_w, ry + rh, pal, u);
         ry += rh;
         rect_release_tog_ = vaxp::draw_inline_toggle_row(
-            canvas, ix, inner_w, ry, rh, "Trigger on Key Release",
+            canvas, ix, inner_w, ry, rh, i18n::tr("collections.trigger_release"),
             bind_on_release_, pal, u, false);
     }
 
     float by = my + rh * static_cast<float>(n_rows) + 16.0f * u;
     if (!modal_error_.empty()) {
-        canvas.draw_text(ix + 4.0f * u, by + 6.0f * u, modal_error_, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+        float err_x = rtl ? std::max(ix, ix + inner_w - 4.0f * u - i18n::utf8_text_width(modal_error_, 11.4f * u)) : (ix + 4.0f * u);
+        canvas.draw_text(err_x, by + 6.0f * u, modal_error_, nisaba::Paint(pal.alert), 11.4f * u, "sans");
         by += 22.0f * u;
     }
     float bw = (inner_w - 10.0f * u) * 0.5f, bh = 34.0f * u;
-    rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
-    vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel", rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
-    rect_modal_save_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
-    vaxp::draw_button(canvas, rect_modal_save_, "Add", rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+    if (rtl) {
+        rect_modal_save_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_save_, i18n::tr("common.add"), rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, i18n::tr("common.cancel"), rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+    } else {
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, i18n::tr("common.cancel"), rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+        rect_modal_save_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_save_, i18n::tr("common.add"), rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+    }
 }
 
 bool ShortcutsView::handle_pointer_down(float x, float y) {
@@ -571,7 +617,7 @@ void WindowRulesView::update(float dt) {
 }
 
 std::string WindowRulesView::get_status_badge() const {
-    return std::to_string(items_.size()) + " rules";
+    return i18n::tr_fmt("collections.badge_rules", {std::to_string(items_.size())});
 }
 
 std::string* WindowRulesView::active_field_ptr() {
@@ -585,7 +631,7 @@ void WindowRulesView::submit_add() {
     std::string tgt = trim_str(form_target_);
     std::string ext = trim_str(form_extra_);
     if (tgt.empty()) {
-        modal_error_ = (active_tab_ == 1) ? "Workspace ID (1..9) is required." : "Target name / App ID is required.";
+        modal_error_ = i18n::tr((active_tab_ == 1) ? "collections.err_ws_id" : "collections.err_target_id");
         return;
     }
 
@@ -613,7 +659,7 @@ void WindowRulesView::submit_add() {
         modal_error_.clear();
         reload_collection();
     } else {
-        modal_error_ = "Compositor rejected rule syntax.";
+        modal_error_ = i18n::tr("collections.err_comp_rule");
     }
 }
 
@@ -624,6 +670,7 @@ void WindowRulesView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     rects_tag_layout_.clear();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -635,17 +682,18 @@ void WindowRulesView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
 
     auto seg_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, 34.0f * u);
     rects_tabs_ = vaxp::draw_segmented_control(
-        canvas, seg_r, {"Window Rules", "Tag Rules", "Layer Rules"}, active_tab_,
-        eff_mx, eff_my, pal, u, "seg:rules:tab");
+        canvas, seg_r,
+        {i18n::tr("collections.tab_win_rules"), i18n::tr("collections.tab_tag_rules"), i18n::tr("collections.tab_layer_rules")},
+        active_tab_, eff_mx, eff_my, pal, u, "seg:rules:tab");
     cy += 34.0f * u + 14.0f * u;
 
     const float row_h = 46.0f * u;
     if (items_.empty()) {
         auto empty_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, 54.0f * u);
         vaxp::draw_group_box(canvas, empty_r, pal, u);
-        canvas.draw_text(cx + 16.0f * u, cy + 32.0f * u,
-                         "No rules defined yet. Click \"Add rule\" to create one.",
-                         nisaba::Paint(pal.faint), 12.6f * u, "sans");
+        std::string empty_msg = i18n::tr("collections.no_rules");
+        float ex = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(empty_msg, 12.6f * u)) : (cx + 16.0f * u);
+        canvas.draw_text(ex, cy + 32.0f * u, empty_msg, nisaba::Paint(pal.faint), 12.6f * u, "sans");
         cy += 54.0f * u + 16.0f * u;
     } else {
         const float card_h = static_cast<float>(items_.size()) * row_h;
@@ -660,10 +708,12 @@ void WindowRulesView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
 
             std::string body = strip_prefix_eq(items_[i]);
             if (body.size() > 64) body = body.substr(0, 62) + "…";
-            canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u, body,
+            float bx = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(body, 12.6f * u)) : (cx + 16.0f * u);
+            canvas.draw_text(bx, ry + row_h * 0.5f + 4.5f * u, body,
                              nisaba::Paint(pal.ink), 12.6f * u, "sans");
 
-            auto del_r = *nisaba::Rect::from_xywh(cx + avail_w - 34.0f * u, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
+            float dx = rtl ? (cx + 12.0f * u) : (cx + avail_w - 34.0f * u);
+            auto del_r = *nisaba::Rect::from_xywh(dx, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
             delete_hits_.emplace_back(del_r, static_cast<int>(i));
             draw_delete_x_btn(canvas, del_r, rect_contains(del_r, eff_mx, eff_my), pal, u);
 
@@ -673,7 +723,7 @@ void WindowRulesView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     }
 
     rect_add_btn_ = *nisaba::Rect::from_xywh(cx, cy, avail_w, 36.0f * u);
-    vaxp::draw_button(canvas, rect_add_btn_, "Add rule",
+    vaxp::draw_button(canvas, rect_add_btn_, i18n::tr("collections.add_rule"),
                        rect_contains(rect_add_btn_, eff_mx, eff_my), false, pal, u);
     cy += 36.0f * u + 24.0f * u;
 
@@ -692,61 +742,82 @@ void WindowRulesView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     const float dh = 44.0f * u + rh * static_cast<float>(n_rows) + 70.0f * u +
                      (modal_error_.empty() ? 0.0f : 22.0f * u);
 
-    const char* mtitle = (active_tab_ == 0) ? "Add window rule" : (active_tab_ == 1 ? "Add tag rule" : "Add layer rule");
+    std::string mtitle = i18n::tr((active_tab_ == 0) ? "collections.add_win_rule"
+                                                     : (active_tab_ == 1 ? "collections.add_tag_rule"
+                                                                         : "collections.add_layer_rule"));
     float my = draw_vaxp_modal_shell(canvas, content_rect, dw, dh, mtitle, pal, u, rect_modal_card_);
     float ix = rect_modal_card_.left() + pad;
     const float fw = 204.0f * u, fh = 30.0f * u;
-    const float fx = ix + inner_w - 14.0f * u - fw;
+    const float fx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - fw);
+
+    auto draw_modal_lbl = [&](float row_y, const std::string& lbl) {
+        float lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(lx, row_y + rh * 0.5f + 4.5f * u, lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    };
 
     vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(ix, my, inner_w, rh * static_cast<float>(n_rows)), pal, u);
     float ry = my;
 
     rect_flag_float_ = rect_flag_noblur_ = rect_flag_noshadow_ = {};
 
-    const char* tlbl = (active_tab_ == 0) ? "App ID" : (active_tab_ == 1 ? "Tag ID" : "Layer name");
-    const char* tph  = (active_tab_ == 0) ? "vater, firefox…" : (active_tab_ == 1 ? "1..9" : "waybar, dock…");
-    canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, tlbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    std::string tlbl = i18n::tr((active_tab_ == 0) ? "collections.lbl_app_id"
+                                                   : (active_tab_ == 1 ? "collections.lbl_tag_id"
+                                                                       : "collections.lbl_layer_name"));
+    std::string tph  = i18n::tr((active_tab_ == 0) ? "collections.ph_app_id"
+                                                   : (active_tab_ == 1 ? "collections.ph_tag_id"
+                                                                       : "collections.ph_layer_name"));
+    draw_modal_lbl(ry, tlbl);
     rect_f_target_ = *nisaba::Rect::from_xywh(fx, ry + (rh - fh) * 0.5f, fw, fh);
     vaxp::draw_text_field(canvas, rect_f_target_, form_target_, tph, focused_field_ == 1, true, caret_phase_, pal, u);
     vaxp::draw_row_divider(canvas, ix, inner_w, ry + rh, pal, u);
     ry += rh;
 
     if (active_tab_ == 0) {
-        rect_flag_float_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, "Floating Window", flag_floating_, pal, u, true);
+        rect_flag_float_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, i18n::tr("collections.floating_win"), flag_floating_, pal, u, true);
         ry += rh;
-        rect_flag_noblur_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, "Disable Blur", flag_noblur_, pal, u, true);
+        rect_flag_noblur_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, i18n::tr("collections.disable_blur"), flag_noblur_, pal, u, true);
         ry += rh;
-        rect_flag_noshadow_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, "Disable Shadow", flag_noshadow_, pal, u, true);
+        rect_flag_noshadow_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, i18n::tr("collections.disable_shadow"), flag_noshadow_, pal, u, true);
         ry += rh;
     } else if (active_tab_ == 1) {
-        canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, "Layout", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        draw_modal_lbl(ry, i18n::tr("collections.lbl_layout"));
         auto lr = *nisaba::Rect::from_xywh(fx, ry + (rh - fh) * 0.5f, fw, fh);
         rects_tag_layout_ = vaxp::draw_segmented_control(
-            canvas, lr, {"Tile", "Dwindle", "Scroll", "Float"}, tag_layout_idx_,
-            mouse_x_, mouse_y_, pal, u, "seg:rule:taglayout");
+            canvas, lr,
+            {i18n::tr("collections.lay_tile"), i18n::tr("collections.lay_dwindle"),
+             i18n::tr("collections.lay_scroll"), i18n::tr("collections.lay_float")},
+            tag_layout_idx_, mouse_x_, mouse_y_, pal, u, "seg:rule:taglayout");
         vaxp::draw_row_divider(canvas, ix, inner_w, ry + rh, pal, u);
         ry += rh;
     } else {
-        rect_flag_noblur_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, "Disable Blur", flag_noblur_, pal, u, true);
+        rect_flag_noblur_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, i18n::tr("collections.disable_blur"), flag_noblur_, pal, u, true);
         ry += rh;
-        rect_flag_noshadow_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, "Disable Shadow", flag_noshadow_, pal, u, true);
+        rect_flag_noshadow_ = vaxp::draw_inline_toggle_row(canvas, ix, inner_w, ry, rh, i18n::tr("collections.disable_shadow"), flag_noshadow_, pal, u, true);
         ry += rh;
     }
 
-    canvas.draw_text(ix + 14.0f * u, ry + rh * 0.5f + 4.5f * u, "Extra options", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    draw_modal_lbl(ry, i18n::tr("collections.extra_options"));
     rect_f_extra_ = *nisaba::Rect::from_xywh(fx, ry + (rh - fh) * 0.5f, fw, fh);
-    vaxp::draw_text_field(canvas, rect_f_extra_, form_extra_, "Optional key:val", focused_field_ == 2, true, caret_phase_, pal, u);
+    vaxp::draw_text_field(canvas, rect_f_extra_, form_extra_, i18n::tr("collections.ph_extra_opts"), focused_field_ == 2, true, caret_phase_, pal, u);
 
     float by = my + rh * static_cast<float>(n_rows) + 16.0f * u;
     if (!modal_error_.empty()) {
-        canvas.draw_text(ix + 4.0f * u, by + 6.0f * u, modal_error_, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+        float err_x = rtl ? std::max(ix, ix + inner_w - 4.0f * u - i18n::utf8_text_width(modal_error_, 11.4f * u)) : (ix + 4.0f * u);
+        canvas.draw_text(err_x, by + 6.0f * u, modal_error_, nisaba::Paint(pal.alert), 11.4f * u, "sans");
         by += 22.0f * u;
     }
     float bw = (inner_w - 10.0f * u) * 0.5f, bh = 34.0f * u;
-    rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
-    vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel", rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
-    rect_modal_save_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
-    vaxp::draw_button(canvas, rect_modal_save_, "Add", rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+    if (rtl) {
+        rect_modal_save_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_save_, i18n::tr("common.add"), rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, i18n::tr("common.cancel"), rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+    } else {
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, i18n::tr("common.cancel"), rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+        rect_modal_save_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_save_, i18n::tr("common.add"), rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+    }
 }
 
 bool WindowRulesView::handle_pointer_down(float x, float y) {
@@ -870,7 +941,7 @@ void StartupAppsView::update(float dt) {
 }
 
 std::string StartupAppsView::get_status_badge() const {
-    return std::to_string(items_.size()) + " items";
+    return i18n::tr_fmt("collections.badge_items", {std::to_string(items_.size())});
 }
 
 std::string* StartupAppsView::active_field_ptr() {
@@ -884,12 +955,12 @@ void StartupAppsView::submit_add() {
     std::string p1 = trim_str(form_primary_);
     std::string p2 = trim_str(form_secondary_);
     if (p1.empty()) {
-        modal_error_ = (active_tab_ == 2) ? "Variable name is required." : "Command is required.";
+        modal_error_ = i18n::tr((active_tab_ == 2) ? "collections.err_var_name" : "collections.err_cmd_req");
         return;
     }
     std::string payload = (active_tab_ == 2) ? (p1 + ", " + p2) : p1;
     if (active_tab_ == 2 && p2.empty()) {
-        modal_error_ = "Variable value is required.";
+        modal_error_ = i18n::tr("collections.err_var_val");
         return;
     }
 
@@ -898,7 +969,7 @@ void StartupAppsView::submit_add() {
         modal_error_.clear();
         reload_collection();
     } else {
-        modal_error_ = "Compositor rejected entry.";
+        modal_error_ = i18n::tr("collections.err_comp_entry");
     }
 }
 
@@ -908,6 +979,7 @@ void StartupAppsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     rects_tabs_.clear();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -921,24 +993,25 @@ void StartupAppsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     const float row_h = 46.0f * u;
     vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h), pal, u);
     rect_tog_autostart_ = vaxp::draw_inline_toggle_row(
-        canvas, cx, avail_w, cy, row_h, "Autostart Desktop Shell",
+        canvas, cx, avail_w, cy, row_h, i18n::tr("collections.autostart_shell"),
         autostart_shell_, pal, u, false);
     cy += row_h + 16.0f * u;
 
     // 2. Segmented Tabs: Startup (exec-once) | Always Run (exec) | Environment (env)
     auto seg_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, 34.0f * u);
     rects_tabs_ = vaxp::draw_segmented_control(
-        canvas, seg_r, {"Run Once", "Always Run", "Environment"}, active_tab_,
-        eff_mx, eff_my, pal, u, "seg:startup:tab");
+        canvas, seg_r,
+        {i18n::tr("collections.tab_run_once"), i18n::tr("collections.tab_always_run"), i18n::tr("collections.tab_env")},
+        active_tab_, eff_mx, eff_my, pal, u, "seg:startup:tab");
     cy += 34.0f * u + 14.0f * u;
 
     // 3. Entries Card
     if (items_.empty()) {
         auto empty_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, 54.0f * u);
         vaxp::draw_group_box(canvas, empty_r, pal, u);
-        const char* msg = (active_tab_ == 2) ? "No custom environment variables configured."
-                                             : "No startup commands in this list.";
-        canvas.draw_text(cx + 16.0f * u, cy + 32.0f * u, msg, nisaba::Paint(pal.faint), 12.6f * u, "sans");
+        std::string msg = i18n::tr((active_tab_ == 2) ? "collections.no_env" : "collections.no_startup");
+        float mx_t = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(msg, 12.6f * u)) : (cx + 16.0f * u);
+        canvas.draw_text(mx_t, cy + 32.0f * u, msg, nisaba::Paint(pal.faint), 12.6f * u, "sans");
         cy += 54.0f * u + 16.0f * u;
     } else {
         const float card_h = static_cast<float>(items_.size()) * row_h;
@@ -956,17 +1029,25 @@ void StartupAppsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
                 auto parts = split_csv_n(body, 2);
                 std::string k = parts.empty() ? body : parts[0];
                 std::string v = parts.size() >= 2 ? parts[1] : "";
-                canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u, k, nisaba::Paint(pal.ink), 12.8f * u, "sans");
-                float vw = static_cast<float>(v.size()) * 6.3f * u;
-                canvas.draw_text(cx + avail_w - 44.0f * u - vw, ry + row_h * 0.5f + 4.5f * u, v,
-                                 nisaba::Paint(pal.faint), 12.2f * u, "sans");
+                if (rtl) {
+                    float kw = i18n::utf8_text_width(k, 12.8f * u);
+                    canvas.draw_text(cx + avail_w - 16.0f * u - kw, ry + row_h * 0.5f + 4.5f * u, k, nisaba::Paint(pal.ink), 12.8f * u, "sans");
+                    canvas.draw_text(cx + 44.0f * u, ry + row_h * 0.5f + 4.5f * u, v, nisaba::Paint(pal.faint), 12.2f * u, "sans");
+                } else {
+                    canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u, k, nisaba::Paint(pal.ink), 12.8f * u, "sans");
+                    float vw = i18n::utf8_text_width(v, 12.2f * u);
+                    canvas.draw_text(cx + avail_w - 44.0f * u - vw, ry + row_h * 0.5f + 4.5f * u, v,
+                                     nisaba::Paint(pal.faint), 12.2f * u, "sans");
+                }
             } else {
                 if (body.size() > 64) body = body.substr(0, 62) + "…";
-                canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u, body,
+                float bx = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(body, 12.8f * u)) : (cx + 16.0f * u);
+                canvas.draw_text(bx, ry + row_h * 0.5f + 4.5f * u, body,
                                  nisaba::Paint(pal.ink), 12.8f * u, "sans");
             }
 
-            auto del_r = *nisaba::Rect::from_xywh(cx + avail_w - 34.0f * u, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
+            float dx = rtl ? (cx + 12.0f * u) : (cx + avail_w - 34.0f * u);
+            auto del_r = *nisaba::Rect::from_xywh(dx, ry + (row_h - 22.0f * u) * 0.5f, 22.0f * u, 22.0f * u);
             delete_hits_.emplace_back(del_r, static_cast<int>(i));
             draw_delete_x_btn(canvas, del_r, rect_contains(del_r, eff_mx, eff_my), pal, u);
 
@@ -976,7 +1057,7 @@ void StartupAppsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     }
 
     rect_add_btn_ = *nisaba::Rect::from_xywh(cx, cy, avail_w, 36.0f * u);
-    vaxp::draw_button(canvas, rect_add_btn_, (active_tab_ == 2) ? "Add variable" : "Add startup command",
+    vaxp::draw_button(canvas, rect_add_btn_, i18n::tr((active_tab_ == 2) ? "collections.add_var" : "collections.add_startup_cmd"),
                        rect_contains(rect_add_btn_, eff_mx, eff_my), false, pal, u);
     cy += 36.0f * u + 24.0f * u;
 
@@ -995,40 +1076,52 @@ void StartupAppsView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect&
     const float dh = 44.0f * u + rh * static_cast<float>(n_rows) + 70.0f * u +
                      (modal_error_.empty() ? 0.0f : 22.0f * u);
 
-    const char* mtitle = (active_tab_ == 2) ? "Add environment variable" : "Add startup command";
+    std::string mtitle = i18n::tr((active_tab_ == 2) ? "collections.add_env_var" : "collections.add_startup_cmd");
     float my = draw_vaxp_modal_shell(canvas, content_rect, dw, dh, mtitle, pal, u, rect_modal_card_);
     float ix = rect_modal_card_.left() + pad;
     const float fw = 210.0f * u, fh = 30.0f * u;
-    const float fx = ix + inner_w - 14.0f * u - fw;
+    const float fx = rtl ? (ix + 14.0f * u) : (ix + inner_w - 14.0f * u - fw);
+
+    auto draw_modal_lbl = [&](float row_y, const std::string& lbl) {
+        float lx = rtl ? (ix + inner_w - 14.0f * u - i18n::utf8_text_width(lbl, 13.0f * u)) : (ix + 14.0f * u);
+        canvas.draw_text(lx, row_y + rh * 0.5f + 4.5f * u, lbl, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    };
 
     vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(ix, my, inner_w, rh * static_cast<float>(n_rows)), pal, u);
-    canvas.draw_text(ix + 14.0f * u, my + rh * 0.5f + 4.5f * u,
-                     (active_tab_ == 2) ? "Name" : "Command", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+    draw_modal_lbl(my, i18n::tr((active_tab_ == 2) ? "collections.lbl_name" : "collections.lbl_command"));
     rect_f_primary_ = *nisaba::Rect::from_xywh(fx, my + (rh - fh) * 0.5f, fw, fh);
     vaxp::draw_text_field(canvas, rect_f_primary_, form_primary_,
-                           (active_tab_ == 2) ? "QT_QPA_PLATFORM" : "mako, waybar…",
+                           i18n::tr((active_tab_ == 2) ? "collections.ph_var_name" : "collections.ph_cmd"),
                            focused_field_ == 1, true, caret_phase_, pal, u);
 
     rect_f_secondary_ = {};
     if (active_tab_ == 2) {
         vaxp::draw_row_divider(canvas, ix, inner_w, my + rh, pal, u);
         float r2 = my + rh;
-        canvas.draw_text(ix + 14.0f * u, r2 + rh * 0.5f + 4.5f * u, "Value", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        draw_modal_lbl(r2, i18n::tr("collections.lbl_value"));
         rect_f_secondary_ = *nisaba::Rect::from_xywh(fx, r2 + (rh - fh) * 0.5f, fw, fh);
-        vaxp::draw_text_field(canvas, rect_f_secondary_, form_secondary_, "wayland",
+        vaxp::draw_text_field(canvas, rect_f_secondary_, form_secondary_, i18n::tr("collections.ph_value"),
                                focused_field_ == 2, true, caret_phase_, pal, u);
     }
 
     float by = my + rh * static_cast<float>(n_rows) + 16.0f * u;
     if (!modal_error_.empty()) {
-        canvas.draw_text(ix + 4.0f * u, by + 6.0f * u, modal_error_, nisaba::Paint(pal.alert), 11.4f * u, "sans");
+        float err_x = rtl ? std::max(ix, ix + inner_w - 4.0f * u - i18n::utf8_text_width(modal_error_, 11.4f * u)) : (ix + 4.0f * u);
+        canvas.draw_text(err_x, by + 6.0f * u, modal_error_, nisaba::Paint(pal.alert), 11.4f * u, "sans");
         by += 22.0f * u;
     }
     float bw = (inner_w - 10.0f * u) * 0.5f, bh = 34.0f * u;
-    rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
-    vaxp::draw_button(canvas, rect_modal_cancel_, "Cancel", rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
-    rect_modal_save_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
-    vaxp::draw_button(canvas, rect_modal_save_, "Add", rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+    if (rtl) {
+        rect_modal_save_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_save_, i18n::tr("common.add"), rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, i18n::tr("common.cancel"), rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+    } else {
+        rect_modal_cancel_ = *nisaba::Rect::from_xywh(ix, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_cancel_, i18n::tr("common.cancel"), rect_contains(rect_modal_cancel_, mouse_x_, mouse_y_), false, pal, u);
+        rect_modal_save_ = *nisaba::Rect::from_xywh(ix + bw + 10.0f * u, by, bw, bh);
+        vaxp::draw_button(canvas, rect_modal_save_, i18n::tr("common.add"), rect_contains(rect_modal_save_, mouse_x_, mouse_y_), true, pal, u);
+    }
 }
 
 bool StartupAppsView::handle_pointer_down(float x, float y) {

@@ -1,4 +1,5 @@
 #include "settings/views/sound_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/services/asgard_config_service.hpp"
 #include "settings/services/config_service.hpp"
@@ -27,12 +28,12 @@ std::string classify_device_type(const std::string& name, const std::string& por
         std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return h.find(n) != std::string::npos;
     };
-    if (has_ci(name, "bluez") || has_ci(subtitle, "bluetooth")) return "Bluetooth";
-    if (has_ci(name, "usb") || has_ci(subtitle, "usb")) return "USB";
-    if (has_ci(port, "hdmi") || has_ci(subtitle, "hdmi") || has_ci(name, "hdmi")) return "HDMI";
-    if (has_ci(name, "virtual") || has_ci(name, "null") || has_ci(name, "dummy")) return "Virtual";
+    if (has_ci(name, "bluez") || has_ci(subtitle, "bluetooth")) return i18n::tr("sound.type_bt");
+    if (has_ci(name, "usb") || has_ci(subtitle, "usb")) return i18n::tr("sound.type_usb");
+    if (has_ci(port, "hdmi") || has_ci(subtitle, "hdmi") || has_ci(name, "hdmi")) return i18n::tr("sound.type_hdmi");
+    if (has_ci(name, "virtual") || has_ci(name, "null") || has_ci(name, "dummy")) return i18n::tr("sound.type_virtual");
     if (!subtitle.empty() && subtitle.size() <= 16) return subtitle;
-    return "Built-in";
+    return i18n::tr("sound.type_builtin");
 }
 
 /// Draw crisp VAXP low/zero speaker icon (`audio-volume-zero`, no wave arcs).
@@ -164,8 +165,8 @@ void SoundView::update(float dt) {
 
 std::string SoundView::get_status_badge() const {
     auto& audio = services::AudioService::instance();
-    if (!audio.is_connected()) return "Offline";
-    if (audio.is_muted()) return "Muted";
+    if (!audio.is_connected()) return i18n::tr("common.offline");
+    if (audio.is_muted()) return i18n::tr("common.muted");
     return std::to_string(audio.volume()) + "%";
 }
 
@@ -183,6 +184,7 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
     const auto app_streams = audio.get_app_streams();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -197,8 +199,19 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
     const float sl_row_h = 52.0f * u;     // metrics::controlRowHeight
     const float sl_h = 22.0f * u;
     const float half_w = std::max(160.0f * u, (avail_w - 32.0f * u) * 0.50f);
-    const float ctrl_right = cx + avail_w - 16.0f * u;
-    const float ctrl_left = ctrl_right - half_w;
+    const float ctrl_left = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - half_w);
+    const float ctrl_right = ctrl_left + half_w;
+
+    auto draw_row_label = [&](float ry, float h, const std::string& text) {
+        const float fsz = 13.0f * u;
+        const float ty = ry + h * 0.5f + 4.5f * u;
+        if (rtl) {
+            float tw = i18n::utf8_text_width(text, fsz);
+            canvas.draw_text(cx + avail_w - 16.0f * u - tw, ty, text, title_p, fsz, "sans");
+        } else {
+            canvas.draw_text(cx + 16.0f * u, ty, text, title_p, fsz, "sans");
+        }
+    };
 
     const float eff_mx = step_dropdown_open_ ? -1000.0f : mouse_x_;
     const float eff_my = step_dropdown_open_ ? -1000.0f : mouse_y_;
@@ -206,8 +219,11 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
     // Optional Connecting notice (matches `m_connecting` in soundpage.cpp)
     if (!connected) {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h), pal, u);
-        canvas.draw_text(cx + 16.0f * u, cy + row_h * 0.5f + 4.5f * u,
-                         "Connecting to the audio service…", muted_p, 12.8f * u, "sans");
+        const std::string conn_msg = i18n::tr("sound.connecting");
+        float tx = rtl
+            ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(conn_msg, 12.8f * u))
+            : (cx + 16.0f * u);
+        canvas.draw_text(tx, cy + row_h * 0.5f + 4.5f * u, conn_msg, muted_p, 12.8f * u, "sans");
         cy += row_h + 16.0f * u;
     }
 
@@ -216,7 +232,8 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
         const float tab_h = 34.0f * u;
         auto tray_r = *nisaba::Rect::from_xywh(cx, cy, avail_w, tab_h);
         auto trects = vaxp::draw_segmented_control(
-            canvas, tray_r, {"Output", "Input"}, active_tab_, eff_mx, eff_my, pal, u, "seg:sound:tabs");
+            canvas, tray_r, {i18n::tr("sound.output"), i18n::tr("sound.input")},
+            active_tab_, eff_mx, eff_my, pal, u, "seg:sound:tabs");
         if (trects.size() >= 2) {
             rect_tab_output_ = trects[0];
             rect_tab_input_  = trects[1];
@@ -234,9 +251,11 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
 
         float ry = cy;
         if (dev_count == 0) {
-            canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u,
-                             show_inputs ? "No input devices" : "No output devices",
-                             muted_p, 13.0f * u, "sans");
+            const std::string empty_msg = i18n::tr(show_inputs ? "sound.no_input" : "sound.no_output");
+            float tx = rtl
+                ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(empty_msg, 13.0f * u))
+                : (cx + 16.0f * u);
+            canvas.draw_text(tx, ry + row_h * 0.5f + 4.5f * u, empty_msg, muted_p, 13.0f * u, "sans");
         } else {
             for (size_t i = 0; i < dev_count; ++i) {
                 const std::string& dev_name = show_inputs ? in_devices[i].source_name : out_devices[i].sink_name;
@@ -253,21 +272,33 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
                     canvas.fill_round_rect(hr, 10.0f * u, 10.0f * u, nisaba::Paint(vaxp::hover_fill(pal)));
                 }
 
-                // Device display name (left-aligned at 16px, exact VAXP ListRow)
-                canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u,
-                                 truncate_label(desc, 42), title_p, 13.0f * u, "sans");
+                // Device display name
+                const std::string dlabel = truncate_label(desc, 42);
+                const float check_cx = rtl ? (cx + 24.0f * u) : (cx + avail_w - 24.0f * u);
+                if (rtl) {
+                    float lw = i18n::utf8_text_width(dlabel, 13.0f * u);
+                    canvas.draw_text(cx + avail_w - 16.0f * u - lw, ry + row_h * 0.5f + 4.5f * u,
+                                     dlabel, title_p, 13.0f * u, "sans");
+                } else {
+                    canvas.draw_text(cx + 16.0f * u, ry + row_h * 0.5f + 4.5f * u,
+                                     dlabel, title_p, 13.0f * u, "sans");
+                }
 
                 // Trailing checkmark slot (`TrailingIcon("check", 18)` in `theme.highlight`)
-                const float check_cx = cx + avail_w - 24.0f * u;
                 if (is_active) {
                     vaxp::draw_checkmark(canvas, check_cx, ry + row_h * 0.5f, 5.6f * u, pal.mint, u);
                 }
 
-                // Secondary device type label to the left of the checkmark slot
+                // Secondary device type label next to checkmark slot
                 std::string dtype = classify_device_type(dev_name, port_name, sub);
-                float dw = static_cast<float>(dtype.size()) * 6.2f * u;
-                canvas.draw_text(check_cx - 18.0f * u - dw, ry + row_h * 0.5f + 4.2f * u,
-                                 dtype, sub_p, 12.0f * u, "sans");
+                if (rtl) {
+                    canvas.draw_text(check_cx + 18.0f * u, ry + row_h * 0.5f + 4.2f * u,
+                                     dtype, sub_p, 12.0f * u, "sans");
+                } else {
+                    float dw = i18n::utf8_text_width(dtype, 12.0f * u);
+                    canvas.draw_text(check_cx - 18.0f * u - dw, ry + row_h * 0.5f + 4.2f * u,
+                                     dtype, sub_p, 12.0f * u, "sans");
+                }
 
                 if (i + 1 < dev_count) {
                     vaxp::draw_row_divider(canvas, cx, avail_w, ry + row_h, pal, u);
@@ -285,9 +316,9 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
         const float card_h = sl_row_h + (show_balance ? bal_row_h : 0.0f);
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
-        // Row 1: Output volume (`SliderRow` with low & high speaker icons spanning right half)
+        // Row 1: Output volume (`SliderRow` with low & high speaker icons spanning half)
         float ry = cy;
-        canvas.draw_text(cx + 16.0f * u, ry + sl_row_h * 0.5f + 4.5f * u, "Output volume", title_p, 13.0f * u, "sans");
+        draw_row_label(ry, sl_row_h, i18n::tr("sound.output_volume"));
         {
             const float icon_box = 22.0f * u;
             const float icon_gap = 8.0f * u;
@@ -322,7 +353,13 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
 
             const float slider_top = ry + 12.0f * u;
             const float track_cy = slider_top + sl_h * 0.5f;
-            canvas.draw_text(cx + 16.0f * u, track_cy + 4.5f * u, "Balance", title_p, 13.0f * u, "sans");
+            const std::string bal_lbl = i18n::tr("sound.balance");
+            if (rtl) {
+                float bw = i18n::utf8_text_width(bal_lbl, 13.0f * u);
+                canvas.draw_text(cx + avail_w - 16.0f * u - bw, track_cy + 4.5f * u, bal_lbl, title_p, 13.0f * u, "sans");
+            } else {
+                canvas.draw_text(cx + 16.0f * u, track_cy + 4.5f * u, bal_lbl, title_p, 13.0f * u, "sans");
+            }
 
             rect_balance_slider_ = *nisaba::Rect::from_xywh(ctrl_left, slider_top, half_w, sl_h);
             vaxp::draw_balance_slider(canvas, ctrl_left, slider_top, half_w, sl_h, balance_, pal, u);
@@ -339,12 +376,14 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
             canvas.stroke_line(right_tick_x, tick_y, right_tick_x, tick_y + tick_h, nisaba::Paint(tick_col), nisaba::Stroke{1.0f});
 
             const float cap_y = tick_y + tick_h + 12.0f * u;
-            canvas.draw_text(ctrl_left, cap_y, "Left", sub_p, 11.0f * u, "sans");
-            float rw = 28.0f * u;
-            canvas.draw_text(ctrl_right - rw, cap_y, "Right", sub_p, 11.0f * u, "sans");
+            const std::string left_lbl = i18n::tr("common.left");
+            const std::string right_lbl = i18n::tr("common.right");
+            canvas.draw_text(ctrl_left, cap_y, left_lbl, sub_p, 11.0f * u, "sans");
+            float rw = i18n::utf8_text_width(right_lbl, 11.0f * u);
+            canvas.draw_text(ctrl_right - rw, cap_y, right_lbl, sub_p, 11.0f * u, "sans");
 
-            rect_balance_left_  = *nisaba::Rect::from_xywh(ctrl_left - 4.0f * u, tick_y, 38.0f * u, 20.0f * u);
-            rect_balance_right_ = *nisaba::Rect::from_xywh(ctrl_right - 38.0f * u, tick_y, 42.0f * u, 20.0f * u);
+            rect_balance_left_  = *nisaba::Rect::from_xywh(ctrl_left - 4.0f * u, tick_y, std::max(38.0f * u, i18n::utf8_text_width(left_lbl, 11.0f * u) + 10.0f * u), 20.0f * u);
+            rect_balance_right_ = *nisaba::Rect::from_xywh(ctrl_right - std::max(38.0f * u, rw + 10.0f * u), tick_y, std::max(42.0f * u, rw + 12.0f * u), 20.0f * u);
         } else {
             rect_balance_slider_ = {};
             rect_balance_left_ = {};
@@ -358,9 +397,9 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
         const float card_h = sl_row_h * 2.0f;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
 
-        // Row 1: Input volume (bare slider spanning the right half, exact `m_inputVolume`)
+        // Row 1: Input volume (bare slider spanning half, exact `m_inputVolume`)
         float ry = cy;
-        canvas.draw_text(cx + 16.0f * u, ry + sl_row_h * 0.5f + 4.5f * u, "Input volume", title_p, 13.0f * u, "sans");
+        draw_row_label(ry, sl_row_h, i18n::tr("sound.input_volume"));
         rect_input_slider_ = *nisaba::Rect::from_xywh(ctrl_left, ry + (sl_row_h - sl_h) * 0.5f, half_w, sl_h);
         float in_prog = input_muted_ ? 0.0f : std::clamp(static_cast<float>(input_volume_) / 100.0f, 0.0f, 1.0f);
         vaxp::draw_slider(canvas, ctrl_left, ry + (sl_row_h - sl_h) * 0.5f, half_w, sl_h, in_prog, pal, u);
@@ -369,7 +408,7 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
 
         // Row 2: Input level (15 circular dots, exact `LevelMeter` from sliderrow.cpp)
         ry += sl_row_h;
-        canvas.draw_text(cx + 16.0f * u, ry + sl_row_h * 0.5f + 4.5f * u, "Input level", title_p, 13.0f * u, "sans");
+        draw_row_label(ry, sl_row_h, i18n::tr("sound.input_level"));
         draw_vaxp_level_meter(canvas, ctrl_left, ry + sl_row_h * 0.5f, half_w, smoothed_input_level_, pal, u);
 
         rect_output_mute_ = {};
@@ -383,7 +422,7 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
 
     // ── 4. Application Volumes (shown on Output tab when apps are playing audio) ──
     if (!show_inputs && !app_streams.empty()) {
-        cy += vaxp::draw_section_header(canvas, cx, cy, "Applications", pal, u);
+        cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("sound.applications"), pal, u, avail_w);
         const float app_card_h = static_cast<float>(app_streams.size()) * sl_row_h;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, app_card_h), pal, u);
 
@@ -392,8 +431,7 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
             float app_y = cy + static_cast<float>(i) * sl_row_h;
             float mid_y = app_y + sl_row_h * 0.5f;
 
-            canvas.draw_text(cx + 16.0f * u, mid_y + 4.5f * u,
-                             truncate_label(st.name, 26), title_p, 13.0f * u, "sans");
+            draw_row_label(app_y, sl_row_h, truncate_label(st.name, 26));
 
             const float icon_box = 22.0f * u;
             const float icon_gap = 8.0f * u;
@@ -421,39 +459,40 @@ void SoundView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& conte
     // ── 5. Audio Options & Hardware Keys (app-specific features in VAXP List Card) ──
     rects_audio_backend_.clear();
     if (!show_inputs) {
-        cy += vaxp::draw_section_header(canvas, cx, cy, "Audio Options", pal, u);
+        cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("sound.sec_options"), pal, u, avail_w);
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h * 6.0f), pal, u);
 
         rect_boost_toggle_ = vaxp::draw_inline_toggle_row(
             canvas, cx, avail_w, cy, row_h,
-            "Over-Amplification (up to 150%)", allow_boost_, pal, u, true);
+            i18n::tr("sound.over_amp"), allow_boost_, pal, u, true);
 
         rect_vis_toggle_ = vaxp::draw_inline_toggle_row(
             canvas, cx, avail_w, cy + row_h, row_h,
-            "Desktop Audio Visualizer", visualizer_enabled_, pal, u, true);
+            i18n::tr("sound.audio_visualizer"), visualizer_enabled_, pal, u, true);
 
         rect_hw_audio_tog_ = vaxp::draw_inline_toggle_row(
             canvas, cx, avail_w, cy + row_h * 2.0f, row_h,
-            "Compositor Volume Keys", hw_audio_enabled_, pal, u, true);
+            i18n::tr("sound.comp_vol_keys"), hw_audio_enabled_, pal, u, true);
 
         std::string step_val = std::to_string(static_cast<int>(std::lround(hw_step_percent_))) + "%";
         rect_dd_hw_step_ = vaxp::draw_inline_dropdown_row(
             canvas, cx, avail_w, cy + row_h * 3.0f, row_h,
-            "Volume Key Step", step_val, step_dropdown_open_, eff_mx, eff_my, pal, u, true);
+            i18n::tr("sound.vol_key_step"), step_val, step_dropdown_open_, eff_mx, eff_my, pal, u, true);
 
         rect_hw_unmute_tog_ = vaxp::draw_inline_toggle_row(
             canvas, cx, avail_w, cy + row_h * 4.0f, row_h,
-            "Unmute on Volume Change", hw_unmute_on_change_, pal, u, true);
+            i18n::tr("sound.unmute_on_vol"), hw_unmute_on_change_, pal, u, true);
 
         float by_row = cy + row_h * 5.0f;
-        canvas.draw_text(cx + 16.0f * u, by_row + row_h * 0.5f + 4.5f * u, "Audio Backend", nisaba::Paint(pal.ink), 13.0f * u, "sans");
+        draw_row_label(by_row, row_h, i18n::tr("sound.audio_backend"));
         const char* bids[3] = {"auto", "pulse", "wpctl"};
         int bsel = 0;
         for (int i = 0; i < 3; ++i) if (hw_audio_backend_ == bids[i]) bsel = i;
         float btw = 224.0f * u, bth = 30.0f * u;
+        float btx = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - btw);
         auto brs = vaxp::draw_segmented_control(
-            canvas, *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - btw, by_row + (row_h - bth) * 0.5f, btw, bth),
-            {"Auto", "Pulse", "PipeWire"}, bsel, eff_mx, eff_my, pal, u, "seg:sound:backend");
+            canvas, *nisaba::Rect::from_xywh(btx, by_row + (row_h - bth) * 0.5f, btw, bth),
+            {i18n::tr("common.auto"), "Pulse", "PipeWire"}, bsel, eff_mx, eff_my, pal, u, "seg:sound:backend");
         for (int i = 0; i < 3 && i < static_cast<int>(brs.size()); ++i) {
             rects_audio_backend_.emplace_back(brs[i], bids[i]);
         }

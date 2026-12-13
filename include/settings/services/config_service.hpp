@@ -17,12 +17,15 @@ struct WallpaperConfig {
     std::string mode{"crop"};
     bool slideshow{false};
     int slideshow_interval_min{15};
+    std::string transition{"random"};
 };
 
 struct AppearanceConfig {
     std::string bar_style{"frame"}; // "frame" or "island"
     std::string theme{"dark"};       // "dark", "light", or "live"
     std::string launcher_style{"fullscreen_classic"};
+    std::string lock_style{"classic_glass"};
+    std::string wallpaper_style{"classic_drawer"};
     bool audio_visualizer{true};
     float border_radius{18.0f};
     std::string accent_color{"#50e3c2"};
@@ -98,6 +101,10 @@ struct CaptureConfig {
     bool video_cursor{true};
 };
 
+struct SystemConfig {
+    std::string locale{"en_US"};
+};
+
 struct ShellConfig {
     WallpaperConfig wallpaper;
     AppearanceConfig appearance;
@@ -108,6 +115,7 @@ struct ShellConfig {
     IdleConfig idle;
     NotificationsConfig notifications;
     CaptureConfig capture;
+    SystemConfig system;
 };
 
 class ConfigService {
@@ -142,9 +150,13 @@ public:
     void set_wallpaper_path(const std::string& path);
     void set_wallpaper_slideshow(bool enabled);
     void set_wallpaper_slideshow_interval(int minutes);
+    void set_wallpaper_transition(const std::string& transition);
+    void set_system_locale(const std::string& locale);
     void set_bar_style(const std::string& style);
     void set_theme(const std::string& theme);
     void set_launcher_style(const std::string& style);
+    void set_lock_style(const std::string& style);
+    void set_wallpaper_style(const std::string& style);
     void set_audio_visualizer(bool enabled);
     void set_island_panel_opacity(float opacity);
     void set_island_capsule_opacity(float opacity);

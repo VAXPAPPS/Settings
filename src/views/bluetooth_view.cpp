@@ -1,4 +1,5 @@
 #include "settings/views/bluetooth_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/vector_icons.hpp"
 #include "nisaba/canvas/paint.hpp"
@@ -25,16 +26,17 @@ void BluetoothView::update(float dt) {
 
 std::string BluetoothView::get_status_badge() const {
     auto& bt = services::BluetoothService::instance();
-    if (!bt.is_powered()) return "Off";
+    if (!bt.is_powered()) return i18n::tr("common.off");
     auto devs = bt.get_devices();
     int connected_count = 0;
     for (const auto& d : devs) {
         if (d.connected) connected_count++;
     }
     if (connected_count > 0) {
-        return std::to_string(connected_count) + (connected_count == 1 ? " Device" : " Devices");
+        return i18n::tr_fmt(connected_count == 1 ? "bluetooth.one_device" : "bluetooth.many_devices",
+                            {std::to_string(connected_count)});
     }
-    return "On";
+    return i18n::tr("common.on");
 }
 
 void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& content_rect, const Palette& pal, const UnitScale& scale) {
@@ -43,6 +45,7 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     bt_enabled_ = bt.is_powered();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -60,30 +63,35 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     vaxp::draw_group_box(canvas, top_card, pal, u);
 
     float badge_sz = 36.0f * u;
-    float bx = cx + 16.0f * u;
+    float bx = rtl ? (cx + avail_w - 16.0f * u - badge_sz) : (cx + 16.0f * u);
     float by = cy + (hdr_row_h - badge_sz) * 0.5f;
     vaxp::draw_icon_badge(canvas, bx, by, badge_sz, nisaba::Color::from_rgba8(0x00, 0x67, 0xFF, 255), u);
     VectorIcons::draw_bluetooth(canvas, bx + badge_sz * 0.5f, by + badge_sz * 0.5f, 10.5f * u, nisaba::Color::WHITE);
 
-    std::string adapter_sub = "No Bluetooth adapter detected";
+    std::string adapter_sub = i18n::tr("bluetooth.no_adapter");
     if (has_adapter) {
         std::string aname = bt.adapter_name();
         if (!bt_enabled_) {
-            adapter_sub = "Bluetooth is turned off";
+            adapter_sub = i18n::tr("bluetooth.turned_off");
         } else if (!aname.empty()) {
-            adapter_sub = "Adapter: " + aname;
+            adapter_sub = i18n::tr_fmt("bluetooth.adapter_prefix", {aname});
         } else {
-            adapter_sub = "Bluetooth radio active";
+            adapter_sub = i18n::tr("bluetooth.radio_active");
         }
     }
 
-    canvas.draw_text(bx + badge_sz + 14.0f * u, cy + 28.0f * u, "Bluetooth", title_p, 14.5f * u, "sans");
-    canvas.draw_text(bx + badge_sz + 14.0f * u, cy + 46.0f * u, adapter_sub, sub_p, 11.5f * u, "sans");
+    const std::string bt_title = i18n::tr("bluetooth.title");
+    float title_x = rtl ? (bx - 14.0f * u - i18n::utf8_text_width(bt_title, 14.5f * u))
+                        : (bx + badge_sz + 14.0f * u);
+    float sub_x = rtl ? (bx - 14.0f * u - i18n::utf8_text_width(adapter_sub, 11.5f * u))
+                      : (bx + badge_sz + 14.0f * u);
+    canvas.draw_text(title_x, cy + 28.0f * u, bt_title, title_p, 14.5f * u, "sans");
+    canvas.draw_text(sub_x, cy + 46.0f * u, adapter_sub, sub_p, 11.5f * u, "sans");
 
     if (has_adapter) {
         float tog_w = 38.0f * u;
         float tog_h = 20.0f * u;
-        float tog_x = cx + avail_w - tog_w - 16.0f * u;
+        float tog_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - tog_w - 16.0f * u);
         float tog_y = cy + (hdr_row_h - tog_h) * 0.5f;
         rect_master_toggle_ = *nisaba::Rect::from_xywh(tog_x, tog_y, tog_w, tog_h);
         vaxp::draw_switch(canvas, tog_x, tog_y, bt_enabled_, pal, u, "sw:bt_master");
@@ -97,8 +105,8 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
         auto off_card = *nisaba::Rect::from_xywh(cx, cy, avail_w, 96.0f * u);
         vaxp::draw_group_box(canvas, off_card, pal, u);
         VectorIcons::draw_bluetooth(canvas, cx + avail_w * 0.5f, cy + 36.0f * u, 14.0f * u, pal.muted);
-        const char* empty_msg = has_adapter ? "Bluetooth is turned off" : "No Bluetooth adapter available";
-        float mw = static_cast<float>(std::string_view(empty_msg).size()) * 6.4f * u;
+        const std::string empty_msg = has_adapter ? i18n::tr("bluetooth.turned_off") : i18n::tr("bluetooth.no_adapter_avail");
+        float mw = i18n::utf8_text_width(empty_msg, 13.0f * u);
         canvas.draw_text(cx + (avail_w - mw) * 0.5f, cy + 68.0f * u, empty_msg, sub_p, 13.0f * u, "sans");
         return;
     }
@@ -110,40 +118,57 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     const bool show_spinner = discovering || (scan_feedback_timer_ > 0.0f);
 
     if (show_spinner) {
-        vaxp::draw_activity_spinner(canvas, cx + 24.0f * u, ry + disc_row_h * 0.5f,
+        const std::string scan_msg = i18n::tr("bluetooth.scanning_nearby");
+        float sp_x = rtl ? (cx + avail_w - 24.0f * u) : (cx + 24.0f * u);
+        float tx = rtl ? (cx + avail_w - 39.0f * u - i18n::utf8_text_width(scan_msg, 12.5f * u))
+                       : (cx + 39.0f * u);
+        vaxp::draw_activity_spinner(canvas, sp_x, ry + disc_row_h * 0.5f,
                                     6.8f * u, pulse_anim_, pal.faint, u);
-        canvas.draw_text(cx + 39.0f * u, ry + disc_row_h * 0.5f + 4.5f * u,
-                         "Scanning for nearby Bluetooth devices...",
-                         nisaba::Paint(pal.faint), 12.5f * u, "sans");
+        canvas.draw_text(tx, ry + disc_row_h * 0.5f + 4.5f * u,
+                         scan_msg, nisaba::Paint(pal.faint), 12.5f * u, "sans");
     } else {
-        canvas.draw_text(cx + 16.0f * u, ry + disc_row_h * 0.5f + 4.5f * u,
-                         "Bluetooth Radio Ready", sub_p, 12.5f * u, "sans");
+        const std::string ready_msg = i18n::tr("bluetooth.radio_ready");
+        float tx = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(ready_msg, 12.5f * u))
+                       : (cx + 16.0f * u);
+        canvas.draw_text(tx, ry + disc_row_h * 0.5f + 4.5f * u,
+                         ready_msg, sub_p, 12.5f * u, "sans");
     }
 
-    float disc_btn_w = show_spinner ? 108.0f * u : 88.0f * u;
+    const std::string btn_lbl = show_spinner
+        ? (discovering ? i18n::tr("common.stop_scan") : i18n::tr("common.scanning"))
+        : i18n::tr("common.rescan");
+    float btn_tw = i18n::utf8_text_width(btn_lbl, 12.2f * u);
+    float disc_btn_w = show_spinner ? std::max(108.0f * u, btn_tw + 42.0f * u)
+                                    : std::max(88.0f * u, btn_tw + 28.0f * u);
     float disc_btn_h = 28.0f * u;
-    float disc_btn_x = cx + avail_w - disc_btn_w - 16.0f * u;
+    float disc_btn_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - disc_btn_w - 16.0f * u);
     float disc_btn_y = ry + (disc_row_h - disc_btn_h) * 0.5f;
     rect_discovery_btn_ = *nisaba::Rect::from_xywh(disc_btn_x, disc_btn_y, disc_btn_w, disc_btn_h);
     bool btn_hov = rect_contains(rect_discovery_btn_, mouse_x_, mouse_y_);
     if (show_spinner) {
         float rad = std::min(10.0f * u, disc_btn_h * 0.36f);
         canvas.fill_round_rect(rect_discovery_btn_, rad, rad, nisaba::Paint(vaxp::button_fill(pal, btn_hov)));
-        vaxp::draw_activity_spinner(canvas, disc_btn_x + 17.0f * u, disc_btn_y + disc_btn_h * 0.5f,
+        float spin_x = rtl ? (disc_btn_x + disc_btn_w - 17.0f * u) : (disc_btn_x + 17.0f * u);
+        float lbl_x = rtl ? (disc_btn_x + disc_btn_w - 31.0f * u - btn_tw) : (disc_btn_x + 31.0f * u);
+        vaxp::draw_activity_spinner(canvas, spin_x, disc_btn_y + disc_btn_h * 0.5f,
                                     6.2f * u, pulse_anim_, pal.faint, u);
-        canvas.draw_text(disc_btn_x + 31.0f * u, disc_btn_y + disc_btn_h * 0.5f + 4.2f * u,
-                         discovering ? "Stop Scan" : "Scanning", nisaba::Paint(pal.ink), 12.2f * u, "sans");
+        canvas.draw_text(lbl_x, disc_btn_y + disc_btn_h * 0.5f + 4.2f * u,
+                         btn_lbl, nisaba::Paint(pal.ink), 12.2f * u, "sans");
     } else {
-        vaxp::draw_button(canvas, rect_discovery_btn_, "Rescan", btn_hov, false, pal, u);
+        vaxp::draw_button(canvas, rect_discovery_btn_, btn_lbl, btn_hov, false, pal, u);
     }
 
     cy += top_card_h + 24.0f * u;
 
     // 2. VAXP List Card: My Devices (real BlueZ devices only)
     float sec_y = cy;
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Devices", pal, u);
+    const std::string sec_lbl = i18n::tr("bluetooth.devices");
+    cy += vaxp::draw_section_header(canvas, cx, cy, sec_lbl, pal, u, avail_w);
     if (show_spinner) {
-        vaxp::draw_activity_spinner(canvas, cx + 82.0f * u, sec_y + 13.0f * u,
+        float sec_tw = i18n::utf8_text_width(sec_lbl, 12.5f * u);
+        float sp_x = rtl ? (cx + avail_w - 16.0f * u - sec_tw - 14.0f * u)
+                         : (cx + 16.0f * u + sec_tw + 14.0f * u);
+        vaxp::draw_activity_spinner(canvas, sp_x, sec_y + 13.0f * u,
                                     6.2f * u, pulse_anim_, pal.faint, u);
     }
 
@@ -151,9 +176,11 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     if (devs.empty()) {
         const float empty_h = 44.0f * u;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, empty_h), pal, u);
-        canvas.draw_text(cx + 16.0f * u, cy + empty_h * 0.5f + 4.5f * u,
-                         discovering ? "Searching for nearby devices..." : "No Bluetooth devices found",
-                         nisaba::Paint(pal.muted), 12.8f * u, "sans");
+        const std::string empty_lbl = discovering ? i18n::tr("bluetooth.searching") : i18n::tr("bluetooth.no_devices");
+        float ex = rtl ? (cx + avail_w - 16.0f * u - i18n::utf8_text_width(empty_lbl, 12.8f * u))
+                       : (cx + 16.0f * u);
+        canvas.draw_text(ex, cy + empty_h * 0.5f + 4.5f * u,
+                         empty_lbl, nisaba::Paint(pal.muted), 12.8f * u, "sans");
         return;
     }
 
@@ -161,6 +188,12 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
     const float row_h = 54.0f * u;
     auto list_card = *nisaba::Rect::from_xywh(cx, cy, avail_w, static_cast<float>(count) * row_h);
     vaxp::draw_group_box(canvas, list_card, pal, u);
+
+    const std::string lbl_connected = i18n::tr("common.connected");
+    const std::string lbl_paired = i18n::tr("common.paired");
+    const std::string lbl_available = i18n::tr("common.available");
+    const std::string lbl_connect = i18n::tr("common.connect");
+    const std::string lbl_disconnect = i18n::tr("common.disconnect");
 
     for (size_t i = 0; i < count; ++i) {
         const auto& d = devs[i];
@@ -173,31 +206,38 @@ void BluetoothView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& c
             canvas.fill_round_rect(hov_r, 10.0f * u, 10.0f * u, nisaba::Paint(vaxp::hover_fill(pal)));
         }
 
-        float ic_cx = cx + 28.0f * u;
+        float ic_cx = rtl ? (cx + avail_w - 28.0f * u) : (cx + 28.0f * u);
         float ic_cy = cy + row_h * 0.5f;
         canvas.fill_circle(ic_cx, ic_cy, 14.0f * u, nisaba::Paint(vaxp::recessed_fill(pal)));
         VectorIcons::draw_bluetooth(canvas, ic_cx, ic_cy, 7.8f * u, d.connected ? pal.mint : pal.faint);
 
         const std::string& disp_name = !d.name.empty() ? d.name : d.address;
-        canvas.draw_text(cx + 52.0f * u, cy + 23.0f * u, disp_name, title_p, 13.0f * u, "sans");
-        const char* sub_status = d.connected ? "Connected" : (d.paired ? "Paired" : "Available");
-        canvas.draw_text(cx + 52.0f * u, cy + 40.0f * u, sub_status,
+        const std::string& sub_status = d.connected ? lbl_connected : (d.paired ? lbl_paired : lbl_available);
+        float name_x = rtl ? (cx + avail_w - 52.0f * u - i18n::utf8_text_width(disp_name, 13.0f * u))
+                           : (cx + 52.0f * u);
+        float sub_sx = rtl ? (cx + avail_w - 52.0f * u - i18n::utf8_text_width(sub_status, 11.2f * u))
+                           : (cx + 52.0f * u);
+        canvas.draw_text(name_x, cy + 23.0f * u, disp_name, title_p, 13.0f * u, "sans");
+        canvas.draw_text(sub_sx, cy + 40.0f * u, sub_status,
                          d.connected ? nisaba::Paint(pal.mint) : sub_p, 11.2f * u, "sans");
 
         if (is_hov) {
-            float act_w = 88.0f * u;
+            const std::string& act_lbl = d.connected ? lbl_disconnect : lbl_connect;
+            float act_w = std::max(88.0f * u, i18n::utf8_text_width(act_lbl, 12.2f * u) + 24.0f * u);
             float act_h = 26.0f * u;
-            auto act_r = *nisaba::Rect::from_xywh(cx + avail_w - act_w - 16.0f * u, cy + (row_h - act_h) * 0.5f, act_w, act_h);
-            vaxp::draw_button(canvas, act_r, d.connected ? "Disconnect" : "Connect", true, false, pal, u);
+            float act_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - act_w - 16.0f * u);
+            auto act_r = *nisaba::Rect::from_xywh(act_x, cy + (row_h - act_h) * 0.5f, act_w, act_h);
+            vaxp::draw_button(canvas, act_r, act_lbl, true, false, pal, u);
         } else {
-            const char* st_txt = d.connected ? "Connected" : "Connect";
-            float tw = static_cast<float>(std::string_view(st_txt).size()) * 6.2f * u;
-            canvas.draw_text(cx + avail_w - tw - 16.0f * u, cy + row_h * 0.5f + 4.0f * u, st_txt,
+            const std::string& st_txt = d.connected ? lbl_connected : lbl_connect;
+            float tw = i18n::utf8_text_width(st_txt, 12.0f * u);
+            float st_x = rtl ? (cx + 16.0f * u) : (cx + avail_w - tw - 16.0f * u);
+            canvas.draw_text(st_x, cy + row_h * 0.5f + 4.0f * u, st_txt,
                              d.connected ? nisaba::Paint(pal.mint) : sub_p, 12.0f * u, "sans");
         }
 
         if (i + 1 < count) {
-            vaxp::draw_row_divider(canvas, cx, avail_w, cy + row_h, pal, u, 52.0f);
+            vaxp::draw_row_divider(canvas, cx, avail_w, cy + row_h, pal, u, rtl ? 16.0f : 52.0f);
         }
         cy += row_h;
     }

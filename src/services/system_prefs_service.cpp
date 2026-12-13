@@ -1,4 +1,5 @@
 #include "settings/services/system_prefs_service.hpp"
+#include "settings/i18n.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -100,7 +101,14 @@ std::string format_locale_display(const std::string& code) {
         {"nl", "Dutch"},     {"pl", "Polish"},     {"sv", "Swedish"},
         {"uk", "Ukrainian"}, {"el", "Greek"},      {"he", "Hebrew"},
         {"id", "Indonesian"},{"ms", "Malay"},      {"vi", "Vietnamese"},
-        {"th", "Thai"},      {"ku", "Kurdish"}
+        {"th", "Thai"},      {"ku", "Kurdish"},   {"cs", "Czech"},
+        {"ca", "Catalan"},   {"da", "Danish"},    {"fi", "Finnish"},
+        {"hr", "Croatian"},  {"hu", "Hungarian"}, {"nb", "Norwegian Bokmål"},
+        {"ro", "Romanian"},  {"sk", "Slovak"},
+        {"az", "Azerbaijani"},{"bg", "Bulgarian"}, {"bn", "Bengali"},
+        {"ckb", "Kurdish (Sorani)"}, {"et", "Estonian"}, {"fil", "Filipino"},
+        {"kk", "Kazakh"},    {"lt", "Lithuanian"}, {"lv", "Latvian"},
+        {"sl", "Slovenian"}, {"sr", "Serbian"},    {"uz", "Uzbek"}
     };
     static const std::unordered_map<std::string, std::string> kRegionNames = {
         {"IQ", "Iraq"},          {"SA", "Saudi Arabia"}, {"AE", "UAE"},
@@ -118,7 +126,15 @@ std::string format_locale_display(const std::string& code) {
         {"KR", "South Korea"},   {"NL", "Netherlands"},  {"PL", "Poland"},
         {"SE", "Sweden"},        {"UA", "Ukraine"},      {"IR", "Iran"},
         {"PK", "Pakistan"},      {"MX", "Mexico"},       {"AR", "Argentina"},
-        {"PH", "Philippines"},   {"DK", "Denmark"},      {"NO", "Norway"}
+        {"PH", "Philippines"},   {"DK", "Denmark"},      {"NO", "Norway"},
+        {"CZ", "Czechia"},       {"ID", "Indonesia"},    {"MY", "Malaysia"},
+        {"VN", "Vietnam"},       {"FI", "Finland"},      {"GR", "Greece"},
+        {"HR", "Croatia"},       {"HU", "Hungary"},      {"RO", "Romania"},
+        {"SK", "Slovakia"},      {"TH", "Thailand"},
+        {"AZ", "Azerbaijan"},    {"BG", "Bulgaria"},     {"BD", "Bangladesh"},
+        {"EE", "Estonia"},       {"KZ", "Kazakhstan"},   {"LT", "Lithuania"},
+        {"LV", "Latvia"},        {"SI", "Slovenia"},     {"RS", "Serbia"},
+        {"UZ", "Uzbekistan"}
     };
 
     std::string base = code;
@@ -292,6 +308,38 @@ void SystemPrefsService::refresh_sync() {
                 }
             }
         }
+        // Guarantee all 20 built-in VAXP localized UI languages are always selectable
+        // even on minimal systems where locale-gen has not compiled them yet.
+        auto has_lang_prefix = [&seen](std::string_view prefix) {
+            for (const auto& s : seen) {
+                if (s.rfind(prefix, 0) == 0) return true;
+            }
+            return false;
+        };
+        static constexpr const char* kBuiltinLocales[] = {
+            "en_US.UTF-8", "ar_SA.UTF-8", "ca_ES.UTF-8", "cs_CZ.UTF-8",
+            "da_DK.UTF-8", "de_DE.UTF-8", "el_GR.UTF-8", "es_ES.UTF-8",
+            "fa_IR.UTF-8", "fi_FI.UTF-8", "fr_FR.UTF-8", "hi_IN.UTF-8",
+            "hr_HR.UTF-8", "hu_HU.UTF-8", "id_ID.UTF-8", "it_IT.UTF-8",
+            "ja_JP.UTF-8", "ko_KR.UTF-8", "ms_MY.UTF-8", "nb_NO.UTF-8",
+            "nl_NL.UTF-8", "pl_PL.UTF-8", "pt_BR.UTF-8", "ro_RO.UTF-8",
+            "ru_RU.UTF-8", "sk_SK.UTF-8", "sv_SE.UTF-8", "th_TH.UTF-8",
+            "tr_TR.UTF-8", "uk_UA.UTF-8", "vi_VN.UTF-8", "zh_CN.UTF-8",
+            "zh_TW.UTF-8", "az_AZ.UTF-8", "bg_BG.UTF-8", "bn_BD.UTF-8",
+            "ckb_IQ.UTF-8", "et_EE.UTF-8", "fil_PH.UTF-8", "kk_KZ.UTF-8",
+            "lt_LT.UTF-8", "lv_LV.UTF-8", "sl_SI.UTF-8", "sr_RS.UTF-8",
+            "ur_PK.UTF-8", "uz_UZ.UTF-8"
+        };
+        for (const char* loc : kBuiltinLocales) {
+            std::string code(loc);
+            // Keep zh_CN and zh_TW distinct; for other languages avoid duplicate regional variants
+            bool already = (code.rfind("zh_", 0) == 0)
+                ? (seen.count(code) > 0)
+                : has_lang_prefix(code.substr(0, code.find('_') + 1));
+            if (!already && seen.insert(code).second) {
+                next.locales.push_back({code, format_locale_display(code)});
+            }
+        }
         if (next.locales.empty()) {
             next.locales.push_back({next.language, format_locale_display(next.language)});
         }
@@ -338,8 +386,8 @@ void SystemPrefsService::set_ntp(bool enabled) {
         state_.ntp_enabled = enabled;
     }
     run_async_command({"timedatectl", "set-ntp", enabled ? "true" : "false"},
-                      enabled ? "Automatic NTP time enabled" : "Automatic NTP time disabled",
-                      "Failed to toggle NTP");
+                      i18n::tr(enabled ? "region.st_ntp_on" : "region.st_ntp_off"),
+                      i18n::tr("region.st_ntp_err"));
 }
 
 void SystemPrefsService::set_local_rtc(bool enabled) {
@@ -348,8 +396,8 @@ void SystemPrefsService::set_local_rtc(bool enabled) {
         state_.local_rtc = enabled;
     }
     run_async_command({"timedatectl", "set-local-rtc", enabled ? "1" : "0"},
-                      enabled ? "Hardware clock set to Local Time" : "Hardware clock set to UTC",
-                      "Failed to update RTC");
+                      i18n::tr(enabled ? "region.st_rtc_local" : "region.st_rtc_utc"),
+                      i18n::tr("region.st_rtc_err"));
 }
 
 void SystemPrefsService::set_timezone(const std::string& tz) {
@@ -359,8 +407,8 @@ void SystemPrefsService::set_timezone(const std::string& tz) {
         state_.timezone = tz;
     }
     run_async_command({"timedatectl", "set-timezone", tz},
-                      "Timezone set to " + tz,
-                      "Failed to set timezone");
+                      i18n::tr_fmt("region.st_tz_set", {tz}),
+                      i18n::tr("region.st_tz_err"));
 }
 
 void SystemPrefsService::set_manual_datetime(int year, int month, int day, int hour, int minute) {
@@ -372,8 +420,8 @@ void SystemPrefsService::set_manual_datetime(int year, int month, int day, int h
                   std::clamp(hour, 0, 23),
                   std::clamp(minute, 0, 59));
     run_async_command({"timedatectl", "set-time", buf},
-                      std::string("Time updated to ") + buf,
-                      "Failed to set time");
+                      i18n::tr_fmt("region.st_time_set", {std::string(buf)}),
+                      i18n::tr("region.st_time_err"));
 }
 
 void SystemPrefsService::set_language(const std::string& locale_code) {
@@ -383,8 +431,8 @@ void SystemPrefsService::set_language(const std::string& locale_code) {
         state_.language = locale_code;
     }
     run_async_command({"localectl", "set-locale", "LANG=" + locale_code},
-                      "Language set to " + locale_code + " (re-login to apply)",
-                      "Failed to set language");
+                      i18n::tr_fmt("region.st_lang_set", {locale_code}),
+                      i18n::tr("region.st_lang_err"));
 }
 
 void SystemPrefsService::set_region(const std::string& locale_code) {
@@ -399,8 +447,8 @@ void SystemPrefsService::set_region(const std::string& locale_code) {
                        "LC_MONETARY=" + locale_code,
                        "LC_MEASUREMENT=" + locale_code,
                        "LC_PAPER=" + locale_code},
-                      "Region formats set to " + locale_code,
-                      "Failed to set region");
+                      i18n::tr_fmt("region.st_reg_set", {locale_code}),
+                      i18n::tr("region.st_reg_err"));
 }
 
 } // namespace settings::services

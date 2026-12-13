@@ -1,4 +1,5 @@
 #include "settings/views/keyboard_view.hpp"
+#include "settings/i18n.hpp"
 #include "settings/vaxp_ui.hpp"
 #include "settings/vector_icons.hpp"
 #include "nisaba/canvas/paint.hpp"
@@ -13,20 +14,20 @@ namespace {
 
 struct LayoutPreset {
     const char* code;
-    const char* name;
+    const char* key;
     const char* badge;
 };
 
 constexpr LayoutPreset kLayoutPresets[] = {
-    {"us",  "English (US)",  "US"},
-    {"ara", "Arabic",        "AR"},
-    {"gb",  "English (UK)",  "UK"},
-    {"fr",  "French",        "FR"},
-    {"de",  "German",        "DE"},
-    {"es",  "Spanish",       "ES"},
-    {"ru",  "Russian",       "RU"},
-    {"tr",  "Turkish",       "TR"},
-    {"fa",  "Persian",       "FA"},
+    {"us",  "keyboard.lang_en_us", "US"},
+    {"ara", "keyboard.lang_ar",    "AR"},
+    {"gb",  "keyboard.lang_en_gb", "UK"},
+    {"fr",  "keyboard.lang_fr",    "FR"},
+    {"de",  "keyboard.lang_de",    "DE"},
+    {"es",  "keyboard.lang_es",    "ES"},
+    {"ru",  "keyboard.lang_ru",    "RU"},
+    {"tr",  "keyboard.lang_tr",    "TR"},
+    {"fa",  "keyboard.lang_fa",    "FA"},
 };
 
 struct ShortcutPreset {
@@ -138,6 +139,7 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     rects_variants_.clear();
 
     const float u = scale.u;
+    const bool rtl = i18n::is_rtl();
     auto col = vaxp::compute_column(content_rect, u);
     const float cx = col.x;
     const float avail_w = col.w;
@@ -153,7 +155,7 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     if (navigate_cb_) {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h), pal, u);
         rect_nav_shortcuts_ = vaxp::draw_navigation_row(
-            canvas, cx, avail_w, cy, row_h, "Keyboard & Gesture Shortcuts", "Manage bindings",
+            canvas, cx, avail_w, cy, row_h, i18n::tr("keyboard.shortcuts_nav_title"), i18n::tr("keyboard.shortcuts_nav_sub"),
             false, mouse_x_, mouse_y_, pal, u, false);
         cy += row_h + 18.0f * u;
     } else {
@@ -161,25 +163,25 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     }
 
     // 1. Key Repeat Rate & Delay
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Key Repeat", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("keyboard.sec_repeat"), pal, u, avail_w);
     {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, sl_row_h * 2.0f), pal, u);
 
         int rate = static_cast<int>(std::lround(5.0f + sliders_[0] * 55.0f));
         char rbuf[32];
         std::snprintf(rbuf, sizeof(rbuf), "%d /s", rate);
-        rect_sliders_[0] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, cy, sl_row_h, "Key repeat rate", rbuf, sliders_[0], pal, u, true);
+        rect_sliders_[0] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, cy, sl_row_h, i18n::tr("keyboard.repeat_rate"), rbuf, sliders_[0], pal, u, true);
 
         int delay = static_cast<int>(std::lround((150.0f + sliders_[1] * 850.0f) / 10.0f)) * 10;
         char dbuf[32];
         std::snprintf(dbuf, sizeof(dbuf), "%d ms", delay);
-        rect_sliders_[1] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, cy + sl_row_h, sl_row_h, "Delay until repeat", dbuf, sliders_[1], pal, u, false);
+        rect_sliders_[1] = vaxp::draw_inline_slider_row(canvas, cx, avail_w, cy + sl_row_h, sl_row_h, i18n::tr("keyboard.repeat_delay"), dbuf, sliders_[1], pal, u, false);
 
         cy += sl_row_h * 2.0f + 24.0f * u;
     }
 
     // 2. Switch Input Source Shortcut
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Text Input Shortcut", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("keyboard.input_shortcut"), pal, u, avail_w);
     {
         const float card_h = 54.0f * u;
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, card_h), pal, u);
@@ -202,7 +204,7 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     }
 
     // 3. Input Sources (3x3 VAXP Rounded Tile Grid)
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Input Sources  (" + cfg_.layout + ")", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr_fmt("keyboard.input_sources", {cfg_.layout}), pal, u, avail_w);
     {
         constexpr int cols = 3;
         float gap_x = 10.0f * u, gap_y = 10.0f * u;
@@ -215,7 +217,10 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
         for (size_t i = 0; i < std::size(kLayoutPresets); ++i) {
             int row = static_cast<int>(i) / cols;
             int col_i = static_cast<int>(i) % cols;
-            auto r = *nisaba::Rect::from_xywh(ix + col_i * (cell_w + gap_x), iy + row * (cell_h + gap_y), cell_w, cell_h);
+            float cell_x = rtl
+                ? (cx + avail_w - 16.0f * u - cell_w - col_i * (cell_w + gap_x))
+                : (ix + col_i * (cell_w + gap_x));
+            auto r = *nisaba::Rect::from_xywh(cell_x, iy + row * (cell_h + gap_y), cell_w, cell_h);
 
             auto it = std::find(active_layouts_.begin(), active_layouts_.end(), kLayoutPresets[i].code);
             bool sel = (it != active_layouts_.end());
@@ -224,13 +229,25 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
             nisaba::Color bg = sel ? pal.mint : vaxp::button_fill(pal, hov);
             canvas.fill_round_rect(r, 10.0f * u, 10.0f * u, nisaba::Paint(bg));
 
-            canvas.draw_text(r.left() + 12.0f * u, r.top() + 19.0f * u, kLayoutPresets[i].name,
-                             nisaba::Paint(sel ? pal.on_mint : pal.ink), 12.2f * u, "sans");
+            const std::string lang_name = i18n::tr(kLayoutPresets[i].key);
             std::string sub_lbl = sel
                 ? ("#" + std::to_string(std::distance(active_layouts_.begin(), it) + 1) + " (" + kLayoutPresets[i].code + ")")
                 : std::string(kLayoutPresets[i].code);
             nisaba::Color scol = sel ? nisaba::Color::from_rgba8(255, 255, 255, 215) : pal.faint;
-            canvas.draw_text(r.left() + 12.0f * u, r.top() + 34.5f * u, sub_lbl, nisaba::Paint(scol), 10.2f * u, "sans");
+
+            if (rtl) {
+                float nw = i18n::utf8_text_width(lang_name, 12.2f * u);
+                float sw = i18n::utf8_text_width(sub_lbl, 10.2f * u);
+                canvas.draw_text(r.right() - 12.0f * u - nw, r.top() + 19.0f * u, lang_name,
+                                 nisaba::Paint(sel ? pal.on_mint : pal.ink), 12.2f * u, "sans");
+                canvas.draw_text(r.right() - 12.0f * u - sw, r.top() + 34.5f * u, sub_lbl,
+                                 nisaba::Paint(scol), 10.2f * u, "sans");
+            } else {
+                canvas.draw_text(r.left() + 12.0f * u, r.top() + 19.0f * u, lang_name,
+                                 nisaba::Paint(sel ? pal.on_mint : pal.ink), 12.2f * u, "sans");
+                canvas.draw_text(r.left() + 12.0f * u, r.top() + 34.5f * u, sub_lbl,
+                                 nisaba::Paint(scol), 10.2f * u, "sans");
+            }
 
             rects_layouts_.push_back({r, kLayoutPresets[i].code});
         }
@@ -238,28 +255,38 @@ void KeyboardView::render(nisaba::gpu::GpuCanvas& canvas, const nisaba::Rect& co
     }
 
     // 4. XKB Model & Variant (`keyboard.model`, `keyboard.variant`)
-    cy += vaxp::draw_section_header(canvas, cx, cy, "Hardware Keymap (XKB)", pal, u);
+    cy += vaxp::draw_section_header(canvas, cx, cy, i18n::tr("keyboard.sec_xkb"), pal, u, avail_w);
     {
         vaxp::draw_group_box(canvas, *nisaba::Rect::from_xywh(cx, cy, avail_w, row_h * 2.0f), pal, u);
-        auto draw_seg = [&](float ry, const char* title,
-                            const std::vector<std::pair<const char*, const char*>>& opts,
+        auto draw_seg = [&](float ry, const std::string& title, const char* anim_key,
+                            const std::vector<std::pair<const char*, std::string>>& opts,
                             const std::string& cur, std::vector<PillHit>& out, bool divider) {
-            canvas.draw_text(ix, ry + row_h * 0.5f + 4.5f * u, title, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            if (rtl) {
+                float lw = i18n::utf8_text_width(title, 13.0f * u);
+                canvas.draw_text(cx + avail_w - 16.0f * u - lw, ry + row_h * 0.5f + 4.5f * u, title, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            } else {
+                canvas.draw_text(ix, ry + row_h * 0.5f + 4.5f * u, title, nisaba::Paint(pal.ink), 13.0f * u, "sans");
+            }
             float tw = 276.0f * u, th = 30.0f * u;
+            float tx = rtl ? (cx + 16.0f * u) : (cx + avail_w - 16.0f * u - tw);
             std::vector<std::string> lbs;
             int sel = 0;
             for (size_t i = 0; i < opts.size(); ++i) {
-                lbs.emplace_back(opts[i].second);
+                lbs.push_back(opts[i].second);
                 if (cur == opts[i].first) sel = static_cast<int>(i);
             }
             auto rs = vaxp::draw_segmented_control(
-                canvas, *nisaba::Rect::from_xywh(cx + avail_w - 16.0f * u - tw, ry + (row_h - th) * 0.5f, tw, th),
-                lbs, sel, mouse_x_, mouse_y_, pal, u, std::string("seg:kbd:") + title);
+                canvas, *nisaba::Rect::from_xywh(tx, ry + (row_h - th) * 0.5f, tw, th),
+                lbs, sel, mouse_x_, mouse_y_, pal, u, anim_key);
             for (size_t i = 0; i < rs.size() && i < opts.size(); ++i) out.push_back({rs[i], opts[i].first});
             if (divider) vaxp::draw_row_divider(canvas, cx, avail_w, ry + row_h, pal, u);
         };
-        draw_seg(cy, "Keyboard Model", {{"pc105", "PC 105"}, {"pc104", "PC 104"}, {"pc101", "PC 101"}, {"", "Auto"}}, cfg_.model, rects_models_, true);
-        draw_seg(cy + row_h, "Layout Variant", {{"", "Default"}, {"intl", "Intl"}, {"dvorak", "Dvorak"}, {"colemak", "Colemak"}}, cfg_.variant, rects_variants_, false);
+        draw_seg(cy, i18n::tr("keyboard.kbd_model"), "seg:kbd:model",
+                 {{"pc105", "PC 105"}, {"pc104", "PC 104"}, {"pc101", "PC 101"}, {"", i18n::tr("common.auto")}},
+                 cfg_.model, rects_models_, true);
+        draw_seg(cy + row_h, i18n::tr("keyboard.layout_variant"), "seg:kbd:variant",
+                 {{"", i18n::tr("common.default")}, {"intl", "Intl"}, {"dvorak", "Dvorak"}, {"colemak", "Colemak"}},
+                 cfg_.variant, rects_variants_, false);
         cy += row_h * 2.0f + 24.0f * u;
     }
 
